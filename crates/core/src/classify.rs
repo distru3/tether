@@ -541,6 +541,10 @@ mod tests {
             // A known game file name, whatever the publisher says.
             ("C:\\x\\forzahorizon5.exe", Some("Forza Horizon 5"), Some("Microsoft Studios"), Some("games")),
             ("C:\\x\\randomtool.exe", None, None, None),
+            // Minecraft keyed by its game folder (st_core::hosted).
+            ("C:\\Users\\a\\AppData\\Roaming\\.minecraft\\game", None, None, Some("games")),
+            // Java on its own says nothing about the app.
+            ("C:\\Program Files\\Java\\bin\\javaw.exe", None, None, None),
         ];
         let mut misses = Vec::new();
         for (path, name, publisher, want) in cases {

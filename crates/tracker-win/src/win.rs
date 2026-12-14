@@ -7,6 +7,9 @@
 //! Store apps whose window belongs to `ApplicationFrameHost.exe` are keyed by
 //! the hosted app's Application User Model ID ([`AppKey::WindowsAumid`]):
 //! the host's child window owned by another process is the app itself.
+//! A generic host (`javaw.exe`, `python.exe`) is keyed by the jar, script or
+//! game folder on its command line, and a launcher's helper
+//! (`steamwebhelper.exe`) by the program that started it (`st_core::hosted`).
 //!
 //! # Known gaps
 //!
@@ -21,6 +24,7 @@ use std::collections::HashMap;
 use std::mem::size_of;
 
 use st_core::classify::pick_display_name;
+use st_core::hosted;
 use st_core::model::AppKey;
 use st_core::platform::{
     ActiveWindow, IdleMonitor, IdleState, PlatformError, PlatformResult, WindowTracker,
@@ -60,6 +64,10 @@ pub struct Win32WindowTracker {
     /// Name and publisher per executable path, read once from its version
     /// resource.
     names: HashMap<String, (String, Option<String>)>,
+    /// What a generic host (`javaw.exe`, `python.exe`) is running, per pid
+    /// and image path: a pid's command line never changes, and the path
+    /// guards against a reused pid.
+    hosted: HashMap<u32, (String, Option<String>)>,
 }
 
 impl Win32WindowTracker {
@@ -70,7 +78,27 @@ impl Win32WindowTracker {
         Self {
             capture_titles,
             names: HashMap::new(),
+            hosted: HashMap::new(),
         }
+    }
+
+    /// The jar, script or game folder a generic host is running
+    /// ([`hosted::hosted_target`]), or `None` to keep the host's own key.
+    fn hosted_target(&mut self, pid: u32, path: &str, basename: &str) -> Option<String> {
+        if let Some((seen_path, target)) = self.hosted.get(&pid) {
+            if seen_path == path {
+                return target.clone();
+            }
+        }
+        let target = st_win32::open_process_query(pid)
+            .ok()
+            .and_then(|h| st_win32::process_command_line(&h))
+            .and_then(|line| hosted::hosted_target(basename, &line));
+        if self.hosted.len() >= 1024 {
+            self.hosted.clear();
+        }
+        self.hosted.insert(pid, (path.to_string(), target.clone()));
+        target
     }
 
     /// The app's own name and company (what Task Manager shows), falling
@@ -126,6 +154,21 @@ impl WindowTracker for Win32WindowTracker {
                     key = AppKey::WindowsAumid(aumid);
                 }
             }
+            if hosted::folds_into_parent(key.basename()) {
+                if let Some((owner_pid, owner_path)) = owning_process(pid) {
+                    pid = owner_pid;
+                    path = owner_path;
+                    key = AppKey::windows_exe(&path);
+                }
+            }
+            let mut hosted_name = None;
+            if hosted::is_host(key.basename()) {
+                let basename = key.basename().to_string();
+                if let Some(target) = self.hosted_target(pid, &path, &basename) {
+                    hosted_name = Some(hosted::display_name(&target));
+                    key = AppKey::windows_exe(&target);
+                }
+            }
 
             if SHELL_PROCESSES.contains(&key.basename()) {
                 return Ok(None);
@@ -137,7 +180,11 @@ impl WindowTracker for Win32WindowTracker {
                 None
             };
 
-            let (display_name, publisher) = self.name_and_publisher(&path);
+            let (display_name, publisher) = match hosted_name {
+                // The host's version info names Java or Python, not the app.
+                Some(name) => (name, None),
+                None => self.name_and_publisher(&path),
+            };
             Ok(Some(ActiveWindow {
                 display_name,
                 publisher,
@@ -181,6 +228,23 @@ unsafe fn process_image_path(pid: u32) -> PlatformResult<String> {
 
     buf.truncate(len as usize);
     Ok(String::from_utf16_lossy(&buf))
+}
+
+/// The first ancestor of a helper process (`steamwebhelper.exe`) that is
+/// not itself a helper: the program the time belongs to.
+fn owning_process(pid: u32) -> Option<(u32, String)> {
+    let mut current = pid;
+    // Helpers start helpers; a few levels is plenty and bounds a loop.
+    for _ in 0..4 {
+        let handle = st_win32::open_process_query(current).ok()?;
+        let parent = st_win32::parent_pid(&handle)?;
+        let parent_path = st_win32::process_image_path(parent).ok()?;
+        if !hosted::folds_into_parent(AppKey::windows_exe(&parent_path).basename()) {
+            return Some((parent, parent_path));
+        }
+        current = parent;
+    }
+    None
 }
 
 /// The process that draws every Store (UWP) app's window frame.

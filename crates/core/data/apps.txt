@@ -76,7 +76,6 @@ exe:gta5.exe | games | Grand Theft Auto V
 exe:gta5_enhanced.exe | games | Grand Theft Auto V
 exe:rdr2.exe | games | Red Dead Redemption 2
 exe:minecraft.exe | games | Minecraft
-exe:javaw.exe | games | Minecraft
 exe:terraria.exe | games | Terraria
 exe:stardew valley.exe | games | Stardew Valley
 exe:factorio.exe | games | Factorio

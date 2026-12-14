@@ -7,9 +7,13 @@
 
 use std::mem::size_of;
 
+use st_core::hosted;
 use st_core::model::AppKey;
 use st_core::platform::{PlatformError, PlatformResult, ProcessController};
-use st_win32::{app_user_model_id, image_path_from_handle, open_process_query, wide_to_string};
+use st_win32::{
+    app_user_model_id, image_path_from_handle, open_process_query, process_command_line,
+    wide_to_string,
+};
 
 use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -36,6 +40,31 @@ fn packaged_processes(aumid: &str) -> PlatformResult<Vec<u32>> {
             continue;
         };
         if app_user_model_id(&handle).is_some_and(|id| id.eq_ignore_ascii_case(aumid)) {
+            pids.push(pid);
+        }
+    }
+    Ok(pids)
+}
+
+/// Every live PID of a generic host (`javaw.exe`, `python.exe`) running
+/// `target`, decided by `st_core::hosted` exactly as the tracker keyed it.
+fn hosted_processes(target: &str) -> PlatformResult<Vec<u32>> {
+    let mut pids = Vec::new();
+    for pid in all_pids()? {
+        let Ok(handle) = open_process_query(pid) else {
+            continue;
+        };
+        let Ok(path) = image_path_from_handle(&handle) else {
+            continue;
+        };
+        let host = AppKey::windows_exe(&path);
+        if !hosted::is_host(host.basename()) {
+            continue;
+        }
+        let running = process_command_line(&handle)
+            .and_then(|line| hosted::hosted_target(host.basename(), &line))
+            .map(|t| AppKey::windows_exe(&t));
+        if matches!(running, Some(AppKey::WindowsExe(t)) if t == target) {
             pids.push(pid);
         }
     }
@@ -86,6 +115,10 @@ impl ProcessController for Win32ProcessController {
                 ))
             }
         };
+        if !target_path.ends_with(".exe") {
+            // A jar, script or game folder run by a generic host.
+            return hosted_processes(target_path);
+        }
         let target_basename = key.basename().to_string();
 
         // SAFETY: the snapshot handle is closed on all paths, and PROCESSENTRY32W

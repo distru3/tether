@@ -69,7 +69,10 @@ Every SQL statement lives in `st-storage`; every enforcement decision in
    audio session is playing (films are not idle).
 2. It resolves the window to an `AppKey`: the executable path, or for a
    Store app inside `ApplicationFrameHost.exe` the hosted app's Application
-   User Model ID (`win-aumid:`), and batches observations.
+   User Model ID (`win-aumid:`). Generic hosts (`javaw.exe`, `python.exe`)
+   are keyed by the jar, script or game folder they run, and launcher
+   helpers (`steamwebhelper.exe`) by the program that started them
+   (`st_core::hosted`). It batches observations.
 3. About once a second it sends `ReportUsage` over its persistent pipe
    connection, with the currently focused app (`focused_key`).
 4. The agent accepts reports only from Tether's own helper

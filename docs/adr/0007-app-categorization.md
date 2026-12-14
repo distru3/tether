@@ -1,9 +1,8 @@
 # ADR 0007: Better app categorization
 
 Date: 2026-10-15, decided 2026-12-14
-Status: Accepted. Parts 2 and 3 are built, and part 1's version info and
-Store apps; generic hosts and helper folding are next, then part 4
-together with budgets as app groups.
+Status: Accepted. Parts 1, 2 and 3 are built; part 4 is next, together
+with budgets as app groups.
 
 ## Context
 
@@ -71,13 +70,16 @@ Four parts, in this order. Each is shippable alone. The owner decided:
   app's processes by the same ID. A packaged app with a window of its own
   (Windows Terminal, the new Notepad) keeps its executable key, so existing
   limits on it keep working.
-- **Generic hosts**: for `javaw.exe` and `python*.exe`, read the command
-  line (same user) and key on the main jar or script: Minecraft becomes
-  `javaw:…\.minecraft\…`, and other Java apps get their own key. Electron
-  apps already have their own executable.
-- **Helpers fold into their app**: a small parent table
-  (`steamwebhelper.exe` → `steam.exe`, `*crashhandler*` and `*updater*` →
-  ignored) applied before recording.
+- **Generic hosts** (built): for `java*.exe` and `python*.exe`, read the
+  command line and key on what it runs (`st_core::hosted`): Minecraft and
+  launchers built on it by their `--gameDir` folder
+  (`…\.minecraft\game`, sorted by the `\.minecraft\` path rule), other
+  Java apps by their `-jar` file, Python by an absolute script path. A
+  module run (`-m`) or a relative script keeps the host's key. The old
+  `exe:javaw.exe → Minecraft` rule is gone. Close finds these processes by
+  the same rule. Electron apps already have their own executable.
+- **Helpers fold into their app** (built): `steamwebhelper.exe` and
+  `epicwebhelper.exe` count as the program that started them.
 
 ### 2. A real signature database, re-applied when it improves
 
