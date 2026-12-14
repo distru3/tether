@@ -25,8 +25,6 @@
     "empty": "Nothing recorded in the last seven days yet."
   },
   "limits": {
-    "category": "Category",
-    "app": "App",
     "toggleLabel": "Limit for {{target}}"
   },
   "downtime": {
@@ -132,7 +130,6 @@
     "editEyebrow": "Edit budget",
     "newEyebrow": "New budget",
     "chooseTarget": "What should this budget cover?",
-    "choose": "Choose…",
     "totalScreenTime": "Total screen time",
     "hours": "Hours",
     "minutes": "Minutes",
@@ -145,7 +142,6 @@
     "saveOrder": "Save",
     "errMinutes": "Enter minutes between 0 and 1440.",
     "errOverrideMinutes": "Override minutes must be between 0 and 1440.",
-    "errPick": "Choose an app or category to limit.",
     "customOverride": "Custom limit",
     "usingDaily": "Uses the daily limit",
     "enableForDay": "Set a limit for {{day}}",
@@ -155,7 +151,6 @@
     "syncAll": "Apply to all custom days",
     "searchPlaceholder": "Search apps or categories",
     "noMatches": "No matches",
-    "selectCategory": "Choose a category",
     "totalHint": "one daily budget shared by every app on this computer.",
     "everyDay": "Every day",
     "dailyDefault": "uses the daily budget",
@@ -663,5 +658,35 @@
     "aria_one": "Unlocked for {{count}} more minute. Lock now",
     "aria_other": "Unlocked for {{count}} more minutes. Lock now",
     "lockNow": "Lock now"
+  },
+  "budgets": {
+    "list": "{{head}} and {{last}}",
+    "listSeparator": ", ",
+    "empty": "No apps yet",
+    "unnamed": "A budget",
+    "appAndMore_one": "{{app}} + {{count}} more",
+    "appAndMore_other": "{{app}} + {{count}} more",
+    "kindsPlusApps_one": "{{kinds}} + {{count}} app",
+    "kindsPlusApps_other": "{{kinds}} + {{count}} apps",
+    "errEmpty": "Pick a kind of app, or add an app.",
+    "someApps": "Kinds of apps",
+    "kinds": "What counts",
+    "more": "More categories",
+    "fewer": "Fewer categories",
+    "moreLabel": "Categories",
+    "appsThatCount_one": "{{count}} app counts now",
+    "appsThatCount_other": "{{count}} apps count now",
+    "noAppsYet": "No apps of this kind yet. New ones count as soon as Tether sees them.",
+    "leaveOut": "Leave {{app}} out",
+    "showAll": "Show all {{count}}",
+    "showFewer": "Show fewer",
+    "addApp": "Add an app…",
+    "leftOut": "Left out",
+    "putBack": "Put back",
+    "appsApplyNow": "Changes to which apps count apply right away.",
+    "name": "Name (optional)",
+    "apps": "Apps",
+    "pickFirst": "Choose kinds of apps above, or add an app.",
+    "namePlaceholder": "Named after what it holds"
   }
 }

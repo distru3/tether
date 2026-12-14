@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import * as api from "../api";
+import { describeMembers } from "../budgets";
 import { effectClause, targetLabel } from "../format";
+import type { BudgetMembersDto } from "../types/generated/BudgetMembersDto";
 import type { CatalogDto } from "../types/generated/CatalogDto";
 import type { LimitDto } from "../types/generated/LimitDto";
 import type { LimitTargetDto } from "../types/generated/LimitTargetDto";
@@ -41,8 +43,26 @@ const SETTING_LABEL_KEYS: Record<string, string> = {
 };
 
 export interface EditorRequest {
-    target: LimitTargetDto | null;
+    /** The budget being edited; null for a new one. */
     limit: LimitDto | null;
+    /** What a new budget starts with (e.g. one app, from a suggestion). */
+    preset: BudgetMembersDto | null;
+}
+
+/** What the budget editor asks to save. */
+export interface EditorDraft {
+    kind: "group" | "total";
+    /** The budget's own name; null to name it from what it holds. */
+    name: string | null;
+    members: BudgetMembersDto;
+    minutes: number;
+    weekdayMinutes: api.WeekdayMinutes;
+    enabled: boolean;
+}
+
+function sameMembers(a: BudgetMembersDto, b: BudgetMembersDto): boolean {
+    const same = (x: number[], y: number[]) => x.length === y.length && [...x].sort().every((v, i) => v === [...y].sort()[i]);
+    return same(a.categories, b.categories) && same(a.added, b.added) && same(a.left_out, b.left_out);
 }
 
 /** How long one PIN entry keeps the window unlocked (docs/adr/0006). */
@@ -188,15 +208,14 @@ export function useLedgerActions(deps: Deps) {
         setGateError(null);
     }, []);
 
-    const openEditor = useCallback((target: LimitTargetDto | null, limit: LimitDto | null) => {
-        const next = { target, limit };
+    const openEditor = useCallback((limit: LimitDto | null, preset: BudgetMembersDto | null = null) => {
+        const next = { limit, preset };
         editorRef.current = next;
         setEditor(next);
     }, []);
 
     const startNewOrder = useCallback(() => {
-        // Null target: the editor shows its picker (total / category / app).
-        openEditor(null, null);
+        openEditor(null);
     }, [openEditor]);
 
     const closeEditor = useCallback(() => {
@@ -205,16 +224,41 @@ export function useLedgerActions(deps: Deps) {
     }, []);
 
     const submitEditor = useCallback(
-        (target: LimitTargetDto, minutes: number, weekdayMinutes: api.WeekdayMinutes, enabled: boolean) => {
+        (draft: EditorDraft) => {
             if (busyRef.current) return;
-            attempt(t("pinGate.applyOrder", { target: targetLabel(target, depsRef.current.catalog) }), async (pin) => {
-                const effective = await api.setLimit(target, minutes, weekdayMinutes, enabled, pin);
+            const existing = editorRef.current?.limit ?? null;
+            const catalog = depsRef.current.catalog;
+            const label =
+                draft.kind === "total"
+                    ? t("limitEditor.totalScreenTime")
+                    : draft.name ?? describeMembers(draft.members, catalog);
+            attempt(t("pinGate.applyOrder", { target: label }), async (pin) => {
+                let effective: string;
+                if (draft.kind === "total") {
+                    effective = await api.setLimit({ kind: "total" }, draft.minutes, draft.weekdayMinutes, draft.enabled, pin);
+                } else if (existing === null || existing.target.kind !== "group") {
+                    effective = await api.createBudget(draft.name, draft.members, draft.minutes, draft.weekdayMinutes, pin);
+                } else {
+                    // Which apps it holds applies at once; minutes may wait
+                    // for the cooldown, so their answer is the one shown.
+                    effective = new Date().toISOString();
+                    if (draft.name !== existing.name || !sameMembers(draft.members, existing.members)) {
+                        effective = await api.setBudgetApps(existing.target.id, draft.name, draft.members, pin);
+                    }
+                    const timeChanged =
+                        draft.minutes !== existing.default_minutes ||
+                        draft.enabled !== existing.enabled ||
+                        draft.weekdayMinutes.some((m, i) => m !== existing.weekday_minutes[i]);
+                    if (timeChanged) {
+                        effective = await api.setLimit(existing.target, draft.minutes, draft.weekdayMinutes, draft.enabled, pin);
+                    }
+                }
                 depsRef.current.notify("success", t("actions.orderRecorded") + effectClause(effective));
                 depsRef.current.invalidate();
                 closeEditor();
             });
         },
-        [attempt, closeEditor],
+        [attempt, closeEditor, t],
     );
 
     const toggleLimit = useCallback(
@@ -266,7 +310,7 @@ export function useLedgerActions(deps: Deps) {
     const override = useCallback(
         (row: UsageRowDto) => {
             attempt(t("pinGate.grantMinutes", { target: row.label }), async (pin) => {
-                await api.grantOverride({ kind: "app", id: row.id }, api.OVERRIDE_SECONDS, pin);
+                await api.extendApp(row.id, api.OVERRIDE_SECONDS, pin);
                 depsRef.current.notify("success", t("actions.minutesGranted", { app: row.label }));
             });
         },

@@ -1,3 +1,4 @@
+import { NO_MEMBERS } from "../budgets";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Lightbulb, Moon, Pencil, ShieldCheck, ShieldOff } from "lucide-react";
@@ -150,7 +151,7 @@ export function TodayPage({
                             name={nameOf(b)}
                             isToday={isViewingToday}
                             resetAt={resetAt}
-                            onEdit={locked ? undefined : () => actions.openEditor(b.limit.target, b.limit)}
+                            onEdit={locked ? undefined : () => actions.openEditor(b.limit)}
                         />
                     ))}
                 </section>
@@ -175,7 +176,7 @@ export function TodayPage({
                     viewedAccount={viewedAccount}
                     viewDay={viewDay}
                     catalog={catalog}
-                    onAdd={(appId) => actions.openEditor({ kind: "app", id: appId }, null)}
+                    onAdd={(appId) => actions.openEditor(null, { ...NO_MEMBERS, added: [appId] })}
                 />
             )}
 

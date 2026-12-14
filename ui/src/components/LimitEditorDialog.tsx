@@ -1,24 +1,39 @@
 import { useMemo, useState, useRef, useEffect, type CSSProperties, type FormEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Smartphone, Layers, LayoutGrid, Clock, Calendar, Check } from "lucide-react";
+import { Clock, Calendar, Check, LayoutGrid, Layers, X, Undo2 } from "lucide-react";
 import type { WeekdayMinutes } from "../api";
-import { formatDuration, formatWhen, targetLabel, WEEKDAY_SHORT, weekdayShortNames } from "../format";
+import {
+    appsIn,
+    budgetName,
+    categoriesOf,
+    describeMembers,
+    GROUPS,
+    groupLabel,
+    heldByCategory,
+    holds,
+    limitable,
+    NO_MEMBERS,
+    type GroupSlug,
+} from "../budgets";
+import { formatDuration, formatWhen, WEEKDAY_SHORT, weekdayShortNames } from "../format";
+import type { EditorDraft } from "../hooks/useLedgerActions";
 import { waitsForCooldown } from "../limitRules";
+import type { BudgetMembersDto } from "../types/generated/BudgetMembersDto";
 import type { CatalogDto } from "../types/generated/CatalogDto";
 import type { LimitDto } from "../types/generated/LimitDto";
-import type { LimitTargetDto } from "../types/generated/LimitTargetDto";
 import { Dialog } from "./Dialog";
 import { ChevronDownIcon } from "./icons/Icons";
 import { LoadingSpinner } from "./LoadingSpinner";
 
 interface LimitEditorDialogProps {
     catalog: CatalogDto | null;
-    target: LimitTargetDto | null;
+    /** The budget being edited; null for a new one. */
     limit: LimitDto | null;
+    /** What a new budget starts with. */
+    preset: BudgetMembersDto | null;
     busy: boolean;
-    onSubmit: (target: LimitTargetDto, minutes: number, weekdayMinutes: WeekdayMinutes, enabled: boolean) => void;
+    onSubmit: (draft: EditorDraft) => void;
     onClose: () => void;
-    onCategorize?: (appId: number, appName: string, primaryId: number | null, tagIds: number[]) => void;
     /** Hours a raised limit waits before it applies (status `limit_cooldown_hours`). */
     cooldownHours: number;
 }
@@ -31,7 +46,6 @@ interface DayOverrideState {
 interface PickerOption {
     value: string;
     label: string;
-    group: "special" | "category" | "app";
 }
 
 function initDayOverrides(limit: LimitDto | null): DayOverrideState[] {
@@ -41,18 +55,8 @@ function initDayOverrides(limit: LimitDto | null): DayOverrideState[] {
     });
 }
 
-function encodeTarget(target: LimitTargetDto | null): string {
-    if (target === null) return "";
-    return target.kind === "total" ? "total" : `${target.kind}:${target.id}`;
-}
-
-function decodeTarget(value: string): LimitTargetDto | null {
-    if (value === "total") return { kind: "total" };
-    const [kind, rawId] = value.split(":");
-    const id = Number.parseInt(rawId ?? "", 10);
-    if ((kind === "app" || kind === "category") && Number.isFinite(id)) return { kind, id };
-    return null;
-}
+/** How many of a budget's apps show before "Show all". */
+const APPS_SHOWN = 6;
 
 /** The duration slider's linear range (minutes) and its labelled ticks. */
 const SLIDER_MIN = 5;
@@ -206,55 +210,22 @@ function AppPicker({ options, value, disabled, placeholder, onChange }: AppPicke
 // ---------------------------------------------------------------------------
 export function LimitEditorDialog({
     catalog,
-    target,
     limit,
+    preset,
     busy,
     onSubmit,
     onClose,
-    onCategorize,
     cooldownHours,
 }: LimitEditorDialogProps) {
     const { t } = useTranslation();
+    const editing = limit !== null;
+    const hasTotal = (catalog?.limits ?? []).some((l) => l.target.kind === "total");
 
-    const limitableCategories = useMemo(
-        () => (catalog?.categories ?? []).filter((cat) => cat.id > 0),
-        [catalog],
-    );
-
-    const appOptions = useMemo((): PickerOption[] => {
-        const opts: PickerOption[] = [];
-        for (const app of (catalog?.apps ?? [])) {
-            if (!catalog?.limits.some((l) => l.target.kind === "app" && l.target.id === app.id)) {
-                const cat = catalog?.categories.find((c) => c.id === app.primary_category);
-                const catSuffix = cat ? ` • ${cat.name}` : "";
-                opts.push({ value: `app:${app.id}`, label: `${app.display_name}${catSuffix}`, group: "app" });
-            }
-        }
-        return opts;
-    }, [catalog]);
-
-    const categoryOptions = useMemo((): PickerOption[] => {
-        const opts: PickerOption[] = [];
-        for (const cat of limitableCategories) {
-            if (!catalog?.limits.some((l) => l.target.kind === "category" && l.target.id === cat.id)) {
-                opts.push({ value: `category:${cat.id}`, label: cat.name, group: "category" });
-            }
-        }
-        return opts;
-    }, [catalog, limitableCategories]);
-
-    const locked = target !== null;
-
-    const [targetKind, setTargetKind] = useState<"app" | "category" | "total">(() => {
-        if (target) return target.kind;
-        return "app";
-    });
-
-    const [chosen, setChosen] = useState(() => {
-        if (target) return encodeTarget(target);
-        return appOptions[0]?.value ?? categoryOptions[0]?.value ?? "total";
-    });
-
+    const [kind, setKind] = useState<"group" | "total">(() => limit?.target.kind ?? "group");
+    const [members, setMembers] = useState<BudgetMembersDto>(() => limit?.members ?? preset ?? NO_MEMBERS);
+    const [name, setName] = useState(() => limit?.name ?? "");
+    const [moreOpen, setMoreOpen] = useState(false);
+    const [showAllApps, setShowAllApps] = useState(false);
     const [minutes, setMinutes] = useState(() => String(limit?.default_minutes ?? 60));
     const [enabled, setEnabled] = useState(() => limit?.enabled ?? true);
     const [dayOverrides, setDayOverrides] = useState<DayOverrideState[]>(() => initDayOverrides(limit));
@@ -262,27 +233,63 @@ export function LimitEditorDialog({
     const [error, setError] = useState<string | null>(null);
 
     const overrideCount = dayOverrides.filter((day) => day.override).length;
-    const currentTarget = locked ? target : decodeTarget(chosen);
-    const currentApp = currentTarget?.kind === "app" ? catalog?.apps.find((a) => a.id === currentTarget.id) : null;
-    const currentCat = currentApp ? catalog?.categories.find((c) => c.id === currentApp.primary_category) : null;
-    const currentCatName = currentCat?.name ?? t("categorize.uncategorized");
-
-    // Synchronize target kind switcher
-    const handleSegmentChange = (kind: "app" | "category" | "total") => {
-        setTargetKind(kind);
+    const update = (next: BudgetMembersDto) => {
+        setMembers(next);
         setError(null);
-        if (kind === "total") {
-            setChosen("total");
-        } else if (kind === "category") {
-            if (!chosen.startsWith("category:") && categoryOptions[0]) {
-                setChosen(categoryOptions[0].value);
-            }
-        } else {
-            if (!chosen.startsWith("app:") && appOptions[0]) {
-                setChosen(appOptions[0].value);
-            }
-        }
     };
+
+    // -- What the budget covers ------------------------------------------
+    const followsGroup = (g: GroupSlug) => {
+        const cats = categoriesOf(catalog, g);
+        return cats.length > 0 && cats.every((c) => members.categories.includes(c.id));
+    };
+    const toggleGroup = (g: GroupSlug) => {
+        const ids = categoriesOf(catalog, g).map((c) => c.id);
+        const categories = followsGroup(g)
+            ? members.categories.filter((id) => !ids.includes(id))
+            : [...members.categories, ...ids.filter((id) => !members.categories.includes(id))];
+        update({ ...members, categories });
+    };
+    const toggleCategory = (id: number) => {
+        const categories = members.categories.includes(id)
+            ? members.categories.filter((c) => c !== id)
+            : [...members.categories, id];
+        update({ ...members, categories });
+    };
+    const fineCategories = useMemo(() => (catalog?.categories ?? []).filter(limitable), [catalog]);
+
+    // -- Its apps ---------------------------------------------------------
+    const held = useMemo(() => appsIn(members, catalog), [members, catalog]);
+    const leftOut = (catalog?.apps ?? []).filter((a) => members.left_out.includes(a.id));
+    const shownApps = showAllApps ? held : held.slice(0, APPS_SHOWN);
+    const takeOut = (appId: number) => {
+        const app = catalog?.apps.find((a) => a.id === appId);
+        const added = members.added.filter((id) => id !== appId);
+        // An app here only because it was added goes; one its categories
+        // bring in has to be left out.
+        const left_out =
+            app && heldByCategory(members, app) ? [...members.left_out, appId] : members.left_out;
+        update({ ...members, added, left_out });
+    };
+    const putBack = (appId: number) => {
+        update({ ...members, left_out: members.left_out.filter((id) => id !== appId) });
+    };
+    const addOptions = useMemo((): PickerOption[] => {
+        return (catalog?.apps ?? [])
+            .filter((a) => !holds(members, a))
+            .map((a) => {
+                const cat = catalog?.categories.find((c) => c.id === a.primary_category);
+                return { value: String(a.id), label: cat ? `${a.display_name} • ${cat.name}` : a.display_name };
+            });
+    }, [catalog, members]);
+    const addApp = (value: string) => {
+        const appId = Number.parseInt(value, 10);
+        if (!Number.isFinite(appId)) return;
+        if (members.left_out.includes(appId)) putBack(appId);
+        else update({ ...members, added: [...members.added, appId] });
+    };
+    const chosen = members.categories.length > 0 || members.added.length > 0;
+    const derivedName = chosen ? describeMembers(members, catalog) : t("budgets.namePlaceholder");
 
     // Duration dual hours / minutes numeric input math
     const totalMinutesVal = Math.max(0, Math.min(1440, Number.parseInt(minutes, 10) || 0));
@@ -386,15 +393,21 @@ export function LimitEditorDialog({
                 return;
             }
         }
+        if (kind === "group" && members.categories.length === 0 && members.added.length === 0) {
+            setError(t("budgets.errEmpty"));
+            return;
+        }
         const weekdayMinutes = dayOverrides.map((day) =>
             day.override ? Number.parseInt(day.minutes, 10) : null,
         ) as WeekdayMinutes;
-        const finalTarget = locked ? target : decodeTarget(chosen);
-        if (finalTarget === null) {
-            setError(t("limitEditor.errPick"));
-            return;
-        }
-        onSubmit(finalTarget, parsed, weekdayMinutes, enabled);
+        onSubmit({
+            kind,
+            name: kind === "group" && name.trim() ? name.trim() : null,
+            members: kind === "group" ? members : NO_MEMBERS,
+            minutes: parsed,
+            weekdayMinutes,
+            enabled,
+        });
     };
 
     // When saving would take effect (docs/DESIGN_SYSTEM.md §2.3): shown before
@@ -415,7 +428,7 @@ export function LimitEditorDialog({
 
     return (
         <Dialog
-            label={locked ? t("limitEditor.editOrder") : t("limitEditor.newOrder")}
+            label={editing ? t("limitEditor.editOrder") : t("limitEditor.newOrder")}
             onClose={() => {
                 if (!busy) onClose();
             }}
@@ -423,91 +436,175 @@ export function LimitEditorDialog({
             <form onSubmit={submit} className="limit-editor-form">
                 <div className="limit-editor-header">
                     <p className="dialog-eyebrow">
-                        {locked ? t("limitEditor.editEyebrow") : t("limitEditor.newEyebrow")}
+                        {editing ? t("limitEditor.editEyebrow") : t("limitEditor.newEyebrow")}
                     </p>
                     <h2 className="dialog-title">
-                        {locked && target !== null ? targetLabel(target, catalog) : t("limitEditor.chooseTarget")}
+                        {editing && limit !== null ? budgetName(limit, catalog) : t("limitEditor.chooseTarget")}
                     </h2>
                 </div>
 
-                {/* 1. Target Picker Segmented Control */}
-                {!locked && (
+                {/* 1. What it covers: kinds of apps, or all screen time */}
+                {!editing && !hasTotal && (
                     <div className="limit-form-section">
                         <div className="target-segmented-control">
                             <button
                                 type="button"
-                                className={`target-segment-btn ${targetKind === "app" ? "target-segment-btn--active" : ""}`}
-                                onClick={() => handleSegmentChange("app")}
-                            >
-                                <Smartphone size={14} />
-                                <span>{t("limits.app")}</span>
-                            </button>
-                            <button
-                                type="button"
-                                className={`target-segment-btn ${targetKind === "category" ? "target-segment-btn--active" : ""}`}
-                                onClick={() => handleSegmentChange("category")}
+                                className={`target-segment-btn ${kind === "group" ? "target-segment-btn--active" : ""}`}
+                                onClick={() => { setKind("group"); setError(null); }}
                             >
                                 <Layers size={14} />
-                                <span>{t("limits.category")}</span>
+                                <span>{t("budgets.someApps")}</span>
                             </button>
                             <button
                                 type="button"
-                                className={`target-segment-btn ${targetKind === "total" ? "target-segment-btn--active" : ""}`}
-                                onClick={() => handleSegmentChange("total")}
+                                className={`target-segment-btn ${kind === "total" ? "target-segment-btn--active" : ""}`}
+                                onClick={() => { setKind("total"); setError(null); }}
                             >
                                 <LayoutGrid size={14} />
                                 <span>{t("limitEditor.totalScreenTime")}</span>
                             </button>
                         </div>
-
-                        {targetKind === "app" && (
-                            <AppPicker
-                                options={appOptions}
-                                value={chosen}
-                                disabled={busy}
-                                placeholder={t("limitEditor.choose")}
-                                onChange={(v) => { setChosen(v); setError(null); }}
-                            />
-                        )}
-
-                        {targetKind === "category" && (
-                            <AppPicker
-                                options={categoryOptions}
-                                value={chosen}
-                                disabled={busy}
-                                placeholder={t("limitEditor.selectCategory")}
-                                onChange={(v) => { setChosen(v); setError(null); }}
-                            />
-                        )}
-
-                        {targetKind === "total" && (
-                            <div className="total-device-callout">
-                                <LayoutGrid size={18} className="total-device-icon" />
-                                <div className="total-device-text">
-                                    <strong>{t("limitEditor.totalScreenTime")}:</strong> {t("limitEditor.totalHint")}
-                                </div>
-                            </div>
-                        )}
                     </div>
                 )}
 
-                {/* Primary Category Tag for Selected App */}
-                {currentApp && (
-                    <div className="limit-app-category-bar">
-                        <div className="limit-app-category-info">
-                            <span className="limit-app-category-label">{t("categorize.primary")}</span>
-                            <span className="tt-tag">{currentCatName}</span>
+                {kind === "total" && (
+                    <div className="total-device-callout">
+                        <LayoutGrid size={18} className="total-device-icon" />
+                        <div className="total-device-text">
+                            <strong>{t("limitEditor.totalScreenTime")}:</strong> {t("limitEditor.totalHint")}
                         </div>
-                        {onCategorize && (
-                            <button
-                                type="button"
-                                className="tt-link"
-                                onClick={() => onCategorize(currentApp.id, currentApp.display_name, currentApp.primary_category, currentApp.tags)}
-                            >
-                                {t("categorize.changeCategory")}
-                            </button>
-                        )}
                     </div>
+                )}
+
+                {kind === "group" && (
+                    <>
+                        <div className="limit-form-section">
+                            <div className="limit-section-header">
+                                <div className="limit-section-title">
+                                    <Layers size={13} className="limit-section-icon" />
+                                    <span>{t("budgets.kinds")}</span>
+                                </div>
+                                <button type="button" className="tt-link" onClick={() => setMoreOpen((v) => !v)} aria-expanded={moreOpen}>
+                                    {moreOpen ? t("budgets.fewer") : t("budgets.more")}
+                                </button>
+                            </div>
+                            <div className="tt-chips" role="group" aria-label={t("budgets.kinds")}>
+                                {GROUPS.filter((g) => categoriesOf(catalog, g).length > 0).map((g) => {
+                                    const on = followsGroup(g);
+                                    return (
+                                        <button
+                                            key={g}
+                                            type="button"
+                                            className={`tt-chip tt-hue-${g}${on ? " tt-chip--on" : ""}`}
+                                            aria-pressed={on}
+                                            disabled={busy}
+                                            onClick={() => toggleGroup(g)}
+                                        >
+                                            {on && <Check size={13} aria-hidden="true" />}
+                                            {groupLabel(g)}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            {moreOpen && (
+                                <div className="tt-chips tt-chips--fine" role="group" aria-label={t("budgets.moreLabel")}>
+                                    {fineCategories.map((c) => {
+                                        const on = members.categories.includes(c.id);
+                                        return (
+                                            <button
+                                                key={c.id}
+                                                type="button"
+                                                className={`tt-chip tt-chip--sm${on ? " tt-chip--on" : ""}`}
+                                                aria-pressed={on}
+                                                disabled={busy}
+                                                onClick={() => toggleCategory(c.id)}
+                                            >
+                                                {on && <Check size={12} aria-hidden="true" />}
+                                                {c.name}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="limit-form-section">
+                            <div className="limit-section-header">
+                                <div className="limit-section-title">
+                                    <span>{chosen ? t("budgets.appsThatCount", { count: held.length }) : t("budgets.apps")}</span>
+                                </div>
+                            </div>
+                            {held.length === 0 ? (
+                                <p className="tt-row-detail">{chosen ? t("budgets.noAppsYet") : t("budgets.pickFirst")}</p>
+                            ) : (
+                                <ul className="tt-budget-apps">
+                                    {shownApps.map((a) => (
+                                        <li key={a.id}>
+                                            <span>{a.display_name}</span>
+                                            <button
+                                                type="button"
+                                                className="tt-icon-btn"
+                                                disabled={busy}
+                                                onClick={() => takeOut(a.id)}
+                                                aria-label={t("budgets.leaveOut", { app: a.display_name })}
+                                                title={t("budgets.leaveOut", { app: a.display_name })}
+                                            >
+                                                <X size={14} aria-hidden="true" />
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            {held.length > APPS_SHOWN && (
+                                <button type="button" className="tt-link" onClick={() => setShowAllApps((v) => !v)}>
+                                    {showAllApps ? t("budgets.showFewer") : t("budgets.showAll", { count: held.length })}
+                                </button>
+                            )}
+                            <AppPicker
+                                options={addOptions}
+                                value=""
+                                disabled={busy}
+                                placeholder={t("budgets.addApp")}
+                                onChange={addApp}
+                            />
+                            {leftOut.length > 0 && (
+                                <div className="tt-budget-left-out">
+                                    <span className="tt-row-detail">{t("budgets.leftOut")}</span>
+                                    <ul className="tt-budget-apps">
+                                        {leftOut.map((a) => (
+                                            <li key={a.id}>
+                                                <span>{a.display_name}</span>
+                                                <button
+                                                    type="button"
+                                                    className="tt-link"
+                                                    disabled={busy}
+                                                    onClick={() => putBack(a.id)}
+                                                >
+                                                    <Undo2 size={13} aria-hidden="true" /> {t("budgets.putBack")}
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+                            {editing && (
+                                <p className="tt-row-detail">{t("budgets.appsApplyNow")}</p>
+                            )}
+                        </div>
+
+                        <label className="limit-form-section tt-field">
+                            <span className="limit-section-title">{t("budgets.name")}</span>
+                            <input
+                                type="text"
+                                className="tt-input"
+                                value={name}
+                                maxLength={40}
+                                placeholder={derivedName}
+                                disabled={busy}
+                                onChange={(e) => setName(e.target.value)}
+                            />
+                        </label>
+                    </>
                 )}
 
                 {/* 2. Duration Controls (Dual Numeric Inputs, Presets, and Slider) */}
@@ -745,8 +842,8 @@ export function LimitEditorDialog({
                     </div>
                 </div>
 
-                {/* 4. In Force Checkbox */}
-                <label className="limit-enforce-toggle">
+                {/* 4. In Force Checkbox (a new budget starts on) */}
+                {editing && <label className="limit-enforce-toggle">
                     <span className="limit-enforce-label">{t("limitEditor.inForce")}</span>
                     <input
                         type="checkbox"
@@ -756,7 +853,7 @@ export function LimitEditorDialog({
                         disabled={busy}
                         onChange={(event) => setEnabled(event.target.checked)}
                     />
-                </label>
+                </label>}
 
                 {waits ? (
                     <div className="tt-note" role="note">

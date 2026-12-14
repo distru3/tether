@@ -351,6 +351,7 @@ function MainDashboard() {
                           entries={apps}
                           total={total}
                           catalog={catalog}
+                          summary={summary}
                           onCategorize={childView ? undefined : actions.openCategorize}
                           onOpenAppDirectory={childView ? undefined : () => setAppDirectoryOpen(true)}
                         />
@@ -423,12 +424,11 @@ function MainDashboard() {
             {actions.editor !== null && (
               <LimitEditorDialog
                 catalog={catalog}
-                target={actions.editor.target}
                 limit={actions.editor.limit}
+                preset={actions.editor.preset}
                 busy={actions.busy}
                 onClose={actions.closeEditor}
                 onSubmit={actions.submitEditor}
-                onCategorize={actions.openCategorize}
                 cooldownHours={cooldownHoursFor(statusInfo)}
               />
             )}

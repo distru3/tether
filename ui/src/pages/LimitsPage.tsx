@@ -6,6 +6,7 @@ import { navigate } from "../motion";
 import { Clock3 } from "lucide-react";
 import { addManualBlock, describeError, listManualBlocks } from "../api";
 import { hueFor } from "../budgetHue";
+import { useOf } from "../budgets";
 import { isHiddenDomain } from "../domains";
 import { formatDuration, formatWhen, targetLabel } from "../format";
 import { clockLabel, daysLabel, limitRule } from "../limitText";
@@ -37,15 +38,14 @@ type View = "main" | "schedules" | "websites";
 
 const DOMAINS_IN_CARD = 3;
 
-/** Today's use against today's budget for one limit. */
+/** Today's use against today's budget for one limit, as the agent counts it. */
 function todayUse(limit: LimitDto, summary: DaySummaryDto | null): { used: number; budget: number } {
     const mondayFirst = (new Date().getDay() + 6) % 7;
     const own = (limit.weekday_minutes[mondayFirst] ?? limit.default_minutes) * 60;
+    const use = useOf(summary, limit.target);
+    if (use) return { used: use.used_seconds, budget: use.allowed_seconds };
     if (limit.target.kind === "total") return { used: summary?.total_seconds ?? 0, budget: own };
-    const targetId = limit.target.id;
-    const rows = limit.target.kind === "app" ? summary?.apps : summary?.categories;
-    const row = rows?.find((x) => x.id === targetId);
-    return { used: row?.seconds ?? 0, budget: row?.limit_seconds ?? own };
+    return { used: 0, budget: own };
 }
 
 export function LimitsPage({ catalog, summary, statusInfo, actions, notify, onSetSetting, settingPending }: LimitsPageProps) {
@@ -146,7 +146,7 @@ export function LimitsPage({ catalog, summary, statusInfo, actions, notify, onSe
                                     catalog={catalog}
                                     summary={summary}
                                     busy={actions.busy}
-                                    onEdit={() => actions.openEditor(limit.target, limit)}
+                                    onEdit={() => actions.openEditor(limit)}
                                     onToggle={(next) => actions.toggleLimit(limit, next)}
                                 />
                             ))}

@@ -210,7 +210,9 @@ body {
   width: 540px;
   max-width: min(540px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
-  overflow: visible;
+  /* A tall dialog (the budget editor) scrolls inside itself. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 30px 34px;
   background: var(--bg-card-elevated);
   border: 1px solid var(--border-strong);

@@ -186,7 +186,7 @@ export function suggestBudget(
         if (kind !== undefined && kind !== "limitable") continue;
         if (hueForApp(appId, catalog).limit !== null) continue;
         // A switched-off budget of its own: the person already decided.
-        if (catalog.limits.some((l) => l.target.kind === "app" && l.target.id === appId)) continue;
+        if (catalog.limits.some((l) => l.members.added.includes(appId))) continue;
         best = { appId, label, avgSeconds };
     }
     return best;

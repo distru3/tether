@@ -135,7 +135,7 @@ Implementation: `docs/UI_SPECIFICATION.md` §2a.
 |---|---|---|
 | Setup (4 steps) | Who it's for, starting budgets, PIN, websites | Phase 1 |
 | Limits | Every rule in one place | Done; Schedules and Websites subviews on v2 since 2026-10-09 |
-| Budget editor | Change a limit, see when it applies | Done (restyled 2026-10-09) |
+| Budget editor | Choose which apps count (groups, with exceptions) and for how long, see when it applies | Done; budgets are groups of apps (ADR 0008) |
 | Settings | Short groups, About and help | Done |
 | Today | Time left, day strip, budget tiles | Done (Phase 2), with the suggestion from last week |
 | Block screen | Pause and choose | Done, with reasons; borrowing waits on a PIN decision |

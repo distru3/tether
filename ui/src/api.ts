@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ErrorCode } from "./types/generated/ErrorCode";
 import type { CatalogDto } from "./types/generated/CatalogDto";
 import type { DaySummaryDto } from "./types/generated/DaySummaryDto";
+import type { BudgetMembersDto } from "./types/generated/BudgetMembersDto";
 import type { LimitTargetDto } from "./types/generated/LimitTargetDto";
 import type { StatusDto } from "./types/generated/StatusDto";
 import type { WeeklySummaryDto } from "./types/generated/WeeklySummaryDto";
@@ -153,6 +154,27 @@ export function cancelPendingLimit(target: LimitTargetDto, pin: string): Promise
 
 export function grantOverride(target: LimitTargetDto, seconds: number, pin: string): Promise<void> {
     return invoke("grant_override", { target, seconds, pin, accountId: viewed?.accountId });
+}
+
+/** "+15 minutes" for one app: the agent adds it to whatever budget blocks it. */
+export function extendApp(appId: number, seconds: number, pin: string): Promise<void> {
+    return invoke("extend_app", { appId, seconds, pin, accountId: viewed?.accountId });
+}
+
+/** A new budget for a group of apps (docs/adr/0008). */
+export function createBudget(
+    name: string | null,
+    members: BudgetMembersDto,
+    defaultMinutes: number,
+    weekdayMinutes: (number | null)[],
+    pin: string,
+): Promise<string> {
+    return invoke("create_budget", { name, members, defaultMinutes, weekdayMinutes, pin });
+}
+
+/** Change which apps a budget holds, and its name. */
+export function setBudgetApps(groupId: number, name: string | null, members: BudgetMembersDto, pin: string): Promise<string> {
+    return invoke("set_budget_apps", { groupId, name, members, pin });
 }
 
 export function categorizeApp(

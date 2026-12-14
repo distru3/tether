@@ -1,5 +1,7 @@
 import type { UsageRowDto } from "../types/generated/UsageRowDto";
 import type { CatalogDto } from "../types/generated/CatalogDto";
+import type { DaySummaryDto } from "../types/generated/DaySummaryDto";
+import { useOf } from "../budgets";
 import { useTranslation } from "react-i18next";
 import { formatDuration } from "../format";
 import { hueForApp } from "../todayModel";
@@ -9,6 +11,8 @@ interface UsageAsideProps {
   entries: UsageRowDto[];
   total: number;
   catalog?: CatalogDto | null;
+  /** For extra time running on an app's budget. */
+  summary?: DaySummaryDto | null;
   onCategorize?: (appId: number, appName: string, primaryId: number | null, tagIds: number[]) => void;
   onOpenAppDirectory?: () => void;
 }
@@ -18,7 +22,7 @@ interface UsageAsideProps {
  * counts toward (as on the day strip); the category is a neutral button that
  * opens the categorize dialog.
  */
-export function UsageAside({ entries, total, catalog = null, onCategorize, onOpenAppDirectory }: UsageAsideProps) {
+export function UsageAside({ entries, total, catalog = null, summary = null, onCategorize, onOpenAppDirectory }: UsageAsideProps) {
   const { t } = useTranslation();
   const ranked = [...entries].sort((a, b) => b.seconds - a.seconds).slice(0, 5);
   const max = Math.max(ranked[0]?.seconds ?? 0, 1);
@@ -43,13 +47,14 @@ export function UsageAside({ entries, total, catalog = null, onCategorize, onOpe
             const appObj = catalog?.apps.find((a) => a.id === entry.id);
             const category = appObj ? catalog?.categories.find((c) => c.id === appObj.primary_category) : null;
             const catName = category?.name ?? t("categorize.uncategorized");
-            const { hue } = hueForApp(entry.id, catalog);
+            const { hue, limit } = hueForApp(entry.id, catalog);
+            const extraUntil = limit ? useOf(summary, limit.target)?.timer_expires_utc ?? null : null;
             return (
               <li key={entry.id} className={`tt-usage-row tt-hue-${hue}`}>
                 <div className="tt-usage-line">
                   <span className="tt-usage-name">
                     <strong>{entry.label}</strong>
-                    {entry.timer_expires_utc && <LiveTimer expiresUtc={entry.timer_expires_utc} showLabel label="+15m" />}
+                    {extraUntil && <LiveTimer expiresUtc={extraUntil} showLabel label="+15m" />}
                   </span>
                   <span className="tt-usage-time">{formatDuration(entry.seconds)}</span>
                 </div>

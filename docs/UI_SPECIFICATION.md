@@ -21,9 +21,13 @@ same change.
   `tt-list`, `tt-columns`, `tt-col-stack`), budget rows and meters, notes and
   banners, inputs (`tt-input`, `tt-select`, `tt-segmented` with
   `aria-pressed`, `tt-chips`, `tt-day-pill`), tags (`tt-tag`), setup, settings,
-  Today, Activity, tray panel, block-screen reasons. Dialog styles (`.dialog`,
-  `.btn`, `.field`, `.pin-input`) are in `app.css`; the budget editor and the
-  switch (`.toggle-switch`) in `redesign.css`.
+  Today, Activity, tray panel, block-screen reasons, the budget editor's
+  chips you switch on (`button.tt-chip`, `tt-chip--on`) and app list
+  (`tt-budget-apps`). Dialog styles (`.dialog`, `.btn`, `.field`,
+  `.pin-input`) are in `app.css`: `Dialog` renders on `<body>` (a portal,
+  so no page layer covers it) and a tall dialog scrolls inside itself; the
+  rest of the budget editor and the switch (`.toggle-switch`) are in
+  `redesign.css`.
 - **Category hues**: `tt-hue-{games,social,video,music,chat,work,browse,total,other}`
   sets `--hue`, `--hue-tile`, `--hue-fill`, `--hue-ink` (`ui/src/budgetHue.ts`:
   Games → games; Social Media and Short-Form Video → social; Video & Streaming
@@ -128,7 +132,10 @@ suggestion, schedule and website cards, most used apps, this week.
   "Everything else"; `hueLabel`).
 - **Blocked apps** (`BlockedBanner`): each blocked app with "Allow 15 more
   minutes" (PIN).
-- **Tiles**: one per enabled app or category budget; the tint fills to the
+- **Tiles**: one per enabled budget (a group of apps, ADR 0008), named by
+  its own name or by what it holds ("Games", "Games + 1 app", `budgets.ts
+  budgetName`), time used as the agent counts it (`DaySummaryDto.budgets`);
+  the tint fills to the
   share left; status pill (Plenty left, Running low ≤15 min or ≤20 %, Done
   for today, Extra time); "Back at midnight" when done; Edit.
 - **Suggestion** ("From last week", `suggestBudget`): the most used app with
@@ -163,11 +170,18 @@ detected apps, Allow, removable chips).
 (PIN), paging, and "N more sites are on the hidden adult list. Show them"
 (PIN)).
 
-**Budget editor** (`components/LimitEditorDialog.tsx`): App / Category /
-Total switcher and picker (new budgets), the app's category with Change
-category, daily amount (h/m fields, preset pills, slider ticks from 1h),
+**Budget editor** (`components/LimitEditorDialog.tsx`, ADR 0008): for a new
+budget, Kinds of apps / Total screen time (Total only while there is none).
+A budget of apps shows "What counts": the eight group chips (a chip on takes
+its group's hue; on = every limitable category of the group) and "More
+categories" for the fine ones; the apps that count now (six, then Show all),
+each with an × that leaves it out (an app added by hand is simply removed);
+Add an app (search); "Left out" with Put back; "Changes to which apps count
+apply right away" when editing; an optional name whose placeholder is the
+name it would get. Then the daily amount (h/m fields, preset pills, slider ticks from 1h),
 "Different limit on some days" (quick picks, day buttons, per-day adjuster),
-"Budget is on" switch, then a note saying when the change applies
+"Budget is on" switch (when editing; a new budget starts on), then a note
+saying when the change applies
 (`limitRules.ts waitsForCooldown` and `cooldownHoursFor` mirror the agent:
 raising waits for the cooldown in "Me" mode, applies now for a guardian with
 a PIN; lowering, adding and switching off apply now), Cancel / Save.
@@ -215,7 +229,8 @@ App directory (`AppDirectoryDialog.tsx`) and categorize dialog
 
 First run (`localStorage screentime_first_run_completed`), with the title bar
 and a language switch: 1. who it's for (`profile`), 2. starting budgets
-(templates: Games, Social, Video, Bedtime schedule, all screen time),
+(templates: Games, Social, Video as budgets following those groups, Bedtime
+schedule, all screen time),
 3. PIN and recovery code (skippable only for "Me"), 4. websites (Family DNS).
 Choosing "Someone I look after" adds "This is my own account (Sam). Don't
 limit it." (checked by default); "Me" keeps this account limited. Other
@@ -227,7 +242,9 @@ The `overlay` window, always dark, over the blocked app (at least 520×820 with
 the PIN pad, DPI-scaled, clamped to the monitor).
 
 - The reason is re-derived in the agent's order (`blockModel.ts`): schedule
-  in force, the app's budget, total screen time.
+  in force, a budget holding the app, total screen time. "Allow 15 more
+  minutes" sends `ExtendApp`: the agent adds it to whichever budget blocks
+  the app.
 - Badge, eyebrow ("TikTok · 20m every day, all used"), title ("Time's up for
   TikTok today" / "Homework time is on"), "TikTok is waiting behind this
   screen, so nothing is lost.", a strip to when it comes back.

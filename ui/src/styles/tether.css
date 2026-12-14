@@ -2903,3 +2903,85 @@ ul.tt-chips {
     animation: none !important;
   }
 }
+
+/* Budget editor (docs/adr/0008): group chips you switch on, and the list of
+   apps a budget holds. A chip on takes its group's hue; a fine category
+   (no hue) takes the primary colour. */
+button.tt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid transparent;
+  font: inherit;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+button.tt-chip:hover {
+  color: var(--text-primary);
+  border-color: var(--border-hover);
+}
+
+button.tt-chip:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+button.tt-chip.tt-chip--on {
+  background: var(--color-accent-subtle);
+  border-color: var(--color-accent);
+  color: var(--text-primary);
+}
+
+button.tt-chip[class*="tt-hue-"].tt-chip--on {
+  background: var(--hue-tile);
+  border-color: var(--hue);
+  color: var(--hue-ink);
+}
+
+.tt-chip--sm {
+  font-size: 13px;
+  padding: 3px 9px;
+}
+
+.tt-chips--fine {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.tt-budget-apps {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 2px 12px;
+}
+
+.tt-budget-apps > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.tt-budget-apps > li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tt-budget-apps .tt-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.tt-budget-left-out {
+  margin-top: 10px;
+}
