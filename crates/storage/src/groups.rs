@@ -23,6 +23,9 @@ pub struct GroupRow {
     pub members: Members,
 }
 
+/// Replace a group's members. A category or app that no longer exists
+/// (deleted since the editor loaded) is skipped rather than failing the
+/// whole change.
 fn write_members(tx: &Transaction<'_>, id: GroupId, members: &Members) -> Result<()> {
     tx.execute(
         "DELETE FROM group_categories WHERE group_id = ?1",
@@ -31,7 +34,8 @@ fn write_members(tx: &Transaction<'_>, id: GroupId, members: &Members) -> Result
     tx.execute("DELETE FROM group_apps WHERE group_id = ?1", params![id])?;
     for category in &members.categories {
         tx.execute(
-            "INSERT OR IGNORE INTO group_categories (group_id, category_id) VALUES (?1, ?2)",
+            "INSERT OR IGNORE INTO group_categories (group_id, category_id)
+             SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM categories WHERE id = ?2)",
             params![id, category],
         )?;
     }
@@ -40,7 +44,8 @@ fn write_members(tx: &Transaction<'_>, id: GroupId, members: &Members) -> Result
     for (apps, included) in [(&members.added, 1), (&members.left_out, 0)] {
         for app in apps {
             tx.execute(
-                "INSERT INTO group_apps (group_id, app_id, included) VALUES (?1, ?2, ?3)
+                "INSERT INTO group_apps (group_id, app_id, included)
+                 SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM apps WHERE id = ?2)
                  ON CONFLICT (group_id, app_id) DO UPDATE SET included = excluded.included",
                 params![id, app, included],
             )?;
@@ -216,6 +221,22 @@ mod tests {
             db.set_group(999, None, &changed),
             Err(StorageError::GroupNotFound(999))
         ));
+    }
+
+    #[test]
+    fn members_that_no_longer_exist_are_skipped() {
+        let mut db = Db::open_in_memory().expect("open");
+        let games = db.category_id("games").expect("games");
+        let members = Members {
+            categories: vec![games, 9_999],
+            added: vec![8_888],
+            left_out: vec![7_777],
+        };
+        let id = db.create_group(None, &members, now()).expect("create");
+        let row = db.group(id).expect("read").expect("exists");
+        assert_eq!(row.members.categories, vec![games]);
+        assert!(row.members.added.is_empty());
+        assert!(row.members.left_out.is_empty());
     }
 
     #[test]

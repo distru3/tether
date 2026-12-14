@@ -679,6 +679,7 @@ fn changing_a_budgets_apps_needs_the_pin() {
     let ctx = ctx_with_pin("1234");
     let group = group_following(&mut lock_db(&ctx.db), "games");
     let games = lock_db(&ctx.db).category_id("games").expect("games");
+    let steam = seed_game_app(&mut lock_db(&ctx.db), "C:\\games\\steam\\steam.exe");
     let change = |pin: &str| {
         handle(
             &ctx,
@@ -688,7 +689,7 @@ fn changing_a_budgets_apps_needs_the_pin() {
                 members: BudgetMembersDto {
                     categories: vec![games],
                     added: vec![],
-                    left_out: vec![1],
+                    left_out: vec![steam],
                 },
                 pin: pin.into(),
             },
