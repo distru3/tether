@@ -225,6 +225,41 @@ fn hit(entry: &'static Entry, source: Source) -> Classification {
     }
 }
 
+/// The name to show for an executable, from its version resource: the file
+/// description ("Google Chrome"), else the product name, else the file name
+/// without `.exe`. Descriptions that only say what kind of file it is ("Java
+/// Platform SE binary", "Application") fall through to the product name.
+pub fn pick_display_name(
+    description: Option<&str>,
+    product: Option<&str>,
+    file_name: &str,
+) -> String {
+    /// Whole descriptions that name a kind of file, not an app.
+    const GENERIC: &[&str] = &["application", "executable", "launcher", "app"];
+    let useful = |s: &&str| {
+        let lower = s.trim().to_lowercase();
+        !lower.is_empty()
+            && !GENERIC.contains(&lower.as_str())
+            && !lower.contains("platform se binary")
+    };
+    if let Some(d) = description.filter(useful) {
+        return d.trim().to_string();
+    }
+    if let Some(p) = product.filter(useful) {
+        return p.trim().to_string();
+    }
+    let stem = file_name.rsplit(['\\', '/']).next().unwrap_or(file_name);
+    let stem = stem
+        .strip_suffix(".exe")
+        .or_else(|| stem.strip_suffix(".EXE"))
+        .unwrap_or(stem);
+    let mut chars = stem.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => stem.to_string(),
+    }
+}
+
 /// Words in a display name that are safe enough to act on, as a last resort.
 const NAME_KEYWORDS: &[(&str, &str)] = &[
     ("web browser", "browsers"),
@@ -444,6 +479,27 @@ mod tests {
             ("creativity", Source::Keyword)
         );
         assert!(classify(&exe("C:\\random\\someapp.exe"), None, None).is_none());
+    }
+
+    #[test]
+    fn display_names_prefer_the_description_then_the_product() {
+        assert_eq!(
+            pick_display_name(Some("Google Chrome"), Some("Google Chrome"), "chrome.exe"),
+            "Google Chrome"
+        );
+        assert_eq!(
+            pick_display_name(
+                Some("Java(TM) Platform SE binary"),
+                Some("Java(TM) Platform SE 21"),
+                "javaw.exe"
+            ),
+            "Java(TM) Platform SE 21"
+        );
+        assert_eq!(
+            pick_display_name(Some("  "), Some("Valheim"), "valheim.exe"),
+            "Valheim"
+        );
+        assert_eq!(pick_display_name(None, None, "C:\\x\\mygame.exe"), "Mygame");
     }
 
     #[test]

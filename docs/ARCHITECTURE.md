@@ -97,8 +97,15 @@ applies it through `sorting.rs` whenever it meets an app. Each placement is
 stored with the rule that made it (`apps.classified_by`) and the list's
 version (a hash of the file); at startup the agent sorts again every app the
 current list has not seen, so a better list fixes old guesses. An app a
-person sorted (`classified_by = 'user'`) is never touched. A usage report's
-file-name-only name never replaces a real name from discovery.
+person sorted (`classified_by = 'user'`) is never touched. Usage reports
+carry only an app's path, so the session helper also announces each app the
+first time a run sees it in front, with the name and company from the
+executable's version resource (`st_tracker_win::version`, the name chosen by
+`classify::pick_display_name`), via `RegisterDiscoveredApps` on a side
+connection (`session/src/announce.rs`). The agent sorts such an app again
+when the new facts place it differently (a publisher rule can now match). A
+file-name-only name never replaces a real one; a name the app list gives
+(e.g. "Minecraft" for `javaw.exe`) replaces any other.
 
 Each app has one primary category (reports add up to 100 %) plus optional tag
 categories that only matter for matching limits. Categories marked

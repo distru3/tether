@@ -221,9 +221,10 @@ impl Db {
     }
 
     /// Record the classifier's placement of an app a person has not sorted:
-    /// categories, which rule matched, and the app list's version. A proper
-    /// `display_name` replaces a name that is only the file name. Does
-    /// nothing for an app a person sorted.
+    /// categories, which rule matched, and the app list's version. A
+    /// `display_name` from the app list replaces whatever name the app had
+    /// (the list names apps whose own name is unhelpful, such as a game run
+    /// by `javaw.exe`). Does nothing for an app a person sorted.
     #[allow(clippy::too_many_arguments)]
     pub fn apply_classification(
         &mut self,
@@ -235,28 +236,24 @@ impl Db {
         display_name: Option<&str>,
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
-        let row: Option<(String, String, bool)> = tx
+        let row: Option<bool> = tx
             .query_row(
-                "SELECT app_key, display_name, user_classified FROM apps WHERE id = ?1",
+                "SELECT user_classified FROM apps WHERE id = ?1",
                 params![app_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0)),
+                |r| Ok(r.get::<_, i64>(0)? != 0),
             )
             .optional()?;
-        let Some((key_s, current_name, by_user)) = row else {
+        let Some(by_user) = row else {
             return Err(StorageError::AppNotFound(app_id));
         };
         if by_user {
             return Ok(());
         }
-        let rename = match (display_name, AppKey::parse_db_string(&key_s)) {
-            (Some(name), Some(key)) if is_file_name(&key, &current_name) => Some(name),
-            _ => None,
-        };
         tx.execute(
             "UPDATE apps SET primary_category_id = ?2, classified_by = ?3,
                  classifier_version = ?4, display_name = COALESCE(?5, display_name)
              WHERE id = ?1",
-            params![app_id, primary, source, version, rename],
+            params![app_id, primary, source, version, display_name],
         )?;
         tx.execute("DELETE FROM app_tags WHERE app_id = ?1", params![app_id])?;
         {

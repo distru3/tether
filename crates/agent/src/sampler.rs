@@ -153,6 +153,7 @@ mod tests {
             key: AppKey::windows_exe(path),
             pid: 1234,
             display_name: "Test".into(),
+            publisher: None,
             title: None,
         }
     }

@@ -13,6 +13,9 @@ mod win;
 pub mod discovery;
 
 #[cfg(windows)]
+pub mod version;
+
+#[cfg(windows)]
 pub use discovery::scan_installed_apps;
 #[cfg(windows)]
 pub use win::{Win32IdleMonitor, Win32WindowTracker};

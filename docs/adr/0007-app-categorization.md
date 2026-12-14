@@ -1,7 +1,8 @@
 # ADR 0007: Better app categorization
 
 Date: 2026-10-15, decided 2026-12-14
-Status: Accepted. Parts 2 and 3 are built; part 1 next, then part 4
+Status: Accepted. Parts 2 and 3 are built, and part 1's version info;
+Store apps, generic hosts and helper folding are next, then part 4
 together with budgets as app groups.
 
 ## Context
@@ -56,10 +57,10 @@ Four parts, in this order. Each is shippable alone. The owner decided:
 
 ### 1. Know more about each app
 
-- **Version info**: the session helper (same user, no privilege needed)
-  reads `FileDescription`, `ProductName` and `CompanyName` from an
-  executable the first time it reports it, and sends them once with the
-  existing `RegisterDiscoveredApps`. The display name becomes "Visual
+- **Version info** (built): the session helper (same user, no privilege
+  needed) reads `FileDescription`, `ProductName` and `CompanyName` from an
+  executable the first time a run sees it in front, and sends them once with
+  the existing `RegisterDiscoveredApps`. The display name becomes "Visual
   Studio Code", not "Code", and every app gets a publisher.
 - **Store apps**: for a foreground `ApplicationFrameHost` window, find the
   child window owned by another process and read its Application User

@@ -60,6 +60,7 @@
 //! [`cycle::MAX_OUTBOX_OBSERVATIONS`] so a permanently failing report path
 //! cannot grow memory without bound.
 
+mod announce;
 mod autostart;
 mod backoff;
 mod cycle;
@@ -286,6 +287,7 @@ fn main() -> anyhow::Result<()> {
     // agent connection. It must run in the session helper (not the agent) because
     // the agent runs as SYSTEM in Session 0 and cannot read HKCU / %APPDATA%.
     let mut discovery_done = false;
+    let mut announcer = announce::Announcer::default();
 
     loop {
         let tick = Instant::now();
@@ -294,7 +296,7 @@ fn main() -> anyhow::Result<()> {
 
         // -- 1. Local sampling ------------------------------------------------
         #[cfg(windows)]
-        let sample = take_sample(&mut tracker, &mut idle_mon);
+        let sample = take_sample(&mut tracker, &mut idle_mon, &mut announcer);
         #[cfg(not(windows))]
         let sample: Option<cycle::SampleOutcome> = None;
 
@@ -325,30 +327,11 @@ fn main() -> anyhow::Result<()> {
                                     tracing::debug!("discovery found no apps");
                                     return;
                                 }
-                                tracing::debug!(count = apps.len(), "discovery scan complete; registering with agent");
-                                match transport::client_connect(PIPE_NAME) {
-                                    Ok(mut s) => {
-                                        let req = Request::RegisterDiscoveredApps { apps };
-                                        if let Err(e) = st_ipc::write_message(&mut s, &req) {
-                                            tracing::warn!(error = %e, "failed to send discovered apps to agent");
-                                            return;
-                                        }
-                                        match st_ipc::read_message::<_, Response>(&mut s) {
-                                            Ok(Response::Accepted { .. }) => {
-                                                tracing::debug!("agent accepted discovered apps");
-                                            }
-                                            Ok(other) => {
-                                                tracing::warn!(response = ?other, "unexpected response from agent on discovered apps");
-                                            }
-                                            Err(e) => {
-                                                tracing::warn!(error = %e, "error reading response for discovered apps");
-                                            }
-                                        }
-                                    }
-                                    Err(e) => {
-                                        tracing::warn!(error = %e, "could not connect to agent for discovery registration");
-                                    }
-                                }
+                                tracing::debug!(
+                                    count = apps.len(),
+                                    "discovery scan complete; registering with agent"
+                                );
+                                announce::register_apps(apps);
                             })
                             .ok();
                     }
@@ -398,6 +381,11 @@ fn main() -> anyhow::Result<()> {
             let dropped = outbox.len() - cycle::MAX_OUTBOX_OBSERVATIONS;
             outbox.drain(..dropped);
             tracing::warn!(dropped, "outbox overflow; oldest observations discarded");
+        }
+
+        // -- 2b. New apps' real names, on a side connection ------------------
+        if stream.is_some() {
+            announce::send_in_background(announcer.take());
         }
 
         // -- 3.–5. Frames over the persistent link ----------------------------
@@ -612,6 +600,7 @@ fn main() -> anyhow::Result<()> {
 fn take_sample(
     tracker: &mut st_tracker_win::Win32WindowTracker,
     idle_mon: &mut st_tracker_win::Win32IdleMonitor,
+    announcer: &mut announce::Announcer,
 ) -> Option<cycle::SampleOutcome> {
     use st_core::platform::{IdleMonitor, WindowTracker};
 
@@ -623,6 +612,7 @@ fn take_sample(
             return None;
         }
     };
+    announcer.saw(&aw.key, &aw.display_name, aw.publisher.as_deref());
     let idle_seconds = match idle_mon.idle_state() {
         Ok(st_core::platform::IdleState::Active) => 0,
         Ok(st_core::platform::IdleState::Idle { for_secs }) => {

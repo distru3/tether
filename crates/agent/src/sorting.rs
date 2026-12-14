@@ -59,6 +59,36 @@ pub fn classify_if_due(db: &mut Db, app_id: i64) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Sort an app after learning more about it (its real name or publisher,
+/// from discovery or the session helper): sort it if due, and again when
+/// what is now known places it somewhere other than where it is. Writes
+/// nothing when the answer is unchanged, so repeated announcements are cheap.
+pub fn classify_with_new_facts(db: &mut Db, app_id: i64) -> anyhow::Result<()> {
+    if db.needs_classification(app_id, table_version())? {
+        return classify_app(db, app_id);
+    }
+    let Some(record) = db.app_record(app_id)? else {
+        return Ok(());
+    };
+    if record.user_classified {
+        return Ok(());
+    }
+    let Some(found) = classify::classify(
+        &record.key,
+        Some(&record.display_name),
+        record.publisher.as_deref(),
+    ) else {
+        return Ok(());
+    };
+    let moved = db.category_id(found.primary)? != record.primary_category
+        || db.classified_by(app_id)? != found.source.as_str()
+        || found.display_name.is_some_and(|n| n != record.display_name);
+    if moved {
+        classify_app(db, app_id)?;
+    }
+    Ok(())
+}
+
 /// Sort again every app the current app list has not seen (after an
 /// upgrade, or on the first start with migration 0007). Returns how many.
 pub fn classify_stale(db: &mut Db) -> anyhow::Result<usize> {
@@ -166,5 +196,33 @@ mod tests {
         let record = db.app_record(id).unwrap().unwrap();
         assert_eq!(record.display_name, "Obsidian");
         assert_eq!(record.publisher.as_deref(), Some("Dynalist Inc."));
+    }
+
+    #[test]
+    fn learning_a_publisher_sorts_an_app_the_file_name_could_not() {
+        let mut db = Db::open_in_memory().expect("db");
+        let uncat = db.category_id(UNCATEGORIZED_SLUG).expect("uncat");
+        let key = AppKey::windows_exe("C:\\x\\riftclient.exe");
+        let id = db
+            .upsert_app(&key, "riftclient.exe", None, uncat, Utc::now())
+            .expect("reported");
+        classify_with_new_facts(&mut db, id).expect("sort");
+        assert_eq!(category_of(&db, id), UNCATEGORIZED_SLUG);
+
+        db.upsert_app(
+            &key,
+            "Rift Client",
+            Some("Riot Games, Inc."),
+            uncat,
+            Utc::now(),
+        )
+        .expect("announced");
+        classify_with_new_facts(&mut db, id).expect("sort again");
+        assert_eq!(category_of(&db, id), "games");
+        assert_eq!(db.classified_by(id).unwrap(), "publisher");
+        assert_eq!(
+            db.app_record(id).unwrap().unwrap().display_name,
+            "Rift Client"
+        );
     }
 }

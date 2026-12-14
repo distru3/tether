@@ -56,6 +56,8 @@ pub struct ActiveWindow {
     pub key: AppKey,
     pub pid: u32,
     pub display_name: String,
+    /// The company that made the app, when the executable says.
+    pub publisher: Option<String>,
     /// Window title. Privacy-sensitive (it leaks document names, page titles and
     /// sometimes credentials), so capture is opt-in and it is never persisted by
     /// default.

@@ -16,8 +16,10 @@
 //!   `WTSRegisterSessionNotification` in the session helper and pushing an
 //!   explicit lock event.
 
+use std::collections::HashMap;
 use std::mem::size_of;
 
+use st_core::classify::pick_display_name;
 use st_core::model::AppKey;
 use st_core::platform::{
     ActiveWindow, IdleMonitor, IdleState, PlatformError, PlatformResult, WindowTracker,
@@ -33,6 +35,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINF
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
 };
+
+use crate::version::version_strings;
 
 /// Processes that are never the "app the user is using", even when they own the
 /// foreground window.
@@ -52,6 +56,9 @@ const SHELL_PROCESSES: &[&str] = &[
 
 pub struct Win32WindowTracker {
     capture_titles: bool,
+    /// Name and publisher per executable path, read once from its version
+    /// resource.
+    names: HashMap<String, (String, Option<String>)>,
 }
 
 impl Win32WindowTracker {
@@ -59,7 +66,34 @@ impl Win32WindowTracker {
     /// Window titles leak document names, page titles and occasionally
     /// credentials, so this defaults to off in the database.
     pub fn new(capture_titles: bool) -> Self {
-        Self { capture_titles }
+        Self {
+            capture_titles,
+            names: HashMap::new(),
+        }
+    }
+
+    /// The app's own name and company (what Task Manager shows), falling
+    /// back to the file name.
+    fn name_and_publisher(&mut self, path: &str) -> (String, Option<String>) {
+        if let Some(found) = self.names.get(path) {
+            return found.clone();
+        }
+        let strings = version_strings(path).unwrap_or_default();
+        let found = (
+            pick_display_name(
+                strings.description.as_deref(),
+                strings.product.as_deref(),
+                path,
+            ),
+            strings.company,
+        );
+        // A session sees a few hundred executables at most; the cap only
+        // guards against a pathological stream of one-off paths.
+        if self.names.len() >= 4096 {
+            self.names.clear();
+        }
+        self.names.insert(path.to_string(), found.clone());
+        found
     }
 }
 
@@ -95,8 +129,10 @@ impl WindowTracker for Win32WindowTracker {
                 None
             };
 
+            let (display_name, publisher) = self.name_and_publisher(&path);
             Ok(Some(ActiveWindow {
-                display_name: friendly_name(&path),
+                display_name,
+                publisher,
                 key,
                 pid,
                 title,
@@ -146,21 +182,6 @@ unsafe fn window_title(hwnd: HWND) -> Option<String> {
         return None;
     }
     Some(String::from_utf16_lossy(&buf[..len as usize]))
-}
-
-/// Placeholder display name derived from the file name.
-///
-/// M1 replaces this with the `FileDescription` field from the executable's
-/// version resource, which is what Task Manager shows ("Google Chrome" rather
-/// than "chrome.exe").
-fn friendly_name(path: &str) -> String {
-    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
-    let stem = file.strip_suffix(".exe").unwrap_or(file);
-    let mut chars = stem.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => stem.to_string(),
-    }
 }
 
 pub struct Win32IdleMonitor {
@@ -281,12 +302,6 @@ fn is_media_playing() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn friendly_name_strips_path_and_extension() {
-        assert_eq!(friendly_name("C:\\Program Files\\Foo\\bar.exe"), "Bar");
-        assert_eq!(friendly_name("chrome.exe"), "Chrome");
-    }
 
     #[test]
     fn shell_processes_are_matched_case_insensitively() {

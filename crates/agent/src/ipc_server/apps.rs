@@ -85,7 +85,7 @@ pub(super) fn register_discovered_apps(
         };
         registered_count += 1;
 
-        if let Err(e) = crate::sorting::classify_if_due(&mut db, app_id) {
+        if let Err(e) = crate::sorting::classify_with_new_facts(&mut db, app_id) {
             tracing::warn!(app = app_id, error = %e, "could not sort a discovered app");
         }
     }
