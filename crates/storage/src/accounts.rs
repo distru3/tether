@@ -177,7 +177,6 @@ mod tests {
 
     #[test]
     fn usage_blocks_and_answers_stay_with_their_account() {
-        use st_core::limits::{LimitTarget, UsageSnapshot};
         use st_core::model::{AppKey, SubjectRef};
         use st_core::reasons::BlockReason;
 
@@ -199,17 +198,12 @@ mod tests {
         db.record_block_reason(sam, day, app, BlockReason::Habit, now())
             .expect("reason");
 
-        let target = LimitTarget::App(app);
         assert_eq!(
-            db.day_snapshot(sam, day)
-                .expect("sam")
-                .seconds_used(&target),
+            db.day_snapshot(sam, day).expect("sam").app_seconds(app),
             900
         );
         assert_eq!(
-            db.day_snapshot(alex, day)
-                .expect("alex")
-                .seconds_used(&target),
+            db.day_snapshot(alex, day).expect("alex").app_seconds(app),
             0
         );
         assert_eq!(

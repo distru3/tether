@@ -180,6 +180,84 @@ pub fn builtin_by_slug(slug: &str) -> Option<&'static BuiltinCategory> {
     BUILTIN_CATEGORIES.iter().find(|c| c.slug == slug)
 }
 
+/// The eight kinds of app a person picks from (docs/adr/0008). Each holds
+/// some of the fine categories, which stay for matching and under "More".
+/// The slugs double as the design system's category hues.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Group {
+    Games,
+    Social,
+    Video,
+    Music,
+    Chat,
+    Work,
+    Browse,
+    Other,
+}
+
+impl Group {
+    /// Every group, in the order the UI offers them.
+    pub const ALL: [Group; 8] = [
+        Group::Games,
+        Group::Social,
+        Group::Video,
+        Group::Music,
+        Group::Chat,
+        Group::Work,
+        Group::Browse,
+        Group::Other,
+    ];
+
+    /// Stable identifier, also the hue name in the design system.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Group::Games => "games",
+            Group::Social => "social",
+            Group::Video => "video",
+            Group::Music => "music",
+            Group::Chat => "chat",
+            Group::Work => "work",
+            Group::Browse => "browse",
+            Group::Other => "other",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Group> {
+        Group::ALL.into_iter().find(|g| g.slug() == slug)
+    }
+
+    /// The group a fine category belongs to. Anything not listed (news,
+    /// shopping, utilities, user-made categories) is Other.
+    pub fn of_category(category_slug: &str) -> Group {
+        match category_slug {
+            "games" => Group::Games,
+            "social-media" | "short-form-video" => Group::Social,
+            "video-streaming" => Group::Video,
+            "music-audio" => Group::Music,
+            "communication" => Group::Chat,
+            "productivity" | "creativity" | "education" | "finance" | "ai-chatbots"
+            | "development" => Group::Work,
+            BROWSERS_SLUG => Group::Browse,
+            _ => Group::Other,
+        }
+    }
+
+    /// The category an app gets when a person puts it in this group and it
+    /// is not already in one of the group's categories.
+    pub fn home_category(self) -> &'static str {
+        match self {
+            Group::Games => "games",
+            Group::Social => "social-media",
+            Group::Video => "video-streaming",
+            Group::Music => "music-audio",
+            Group::Chat => "communication",
+            Group::Work => "productivity",
+            Group::Browse => BROWSERS_SLUG,
+            Group::Other => UNCATEGORIZED_SLUG,
+        }
+    }
+}
+
 impl Category {
     /// Whether a daily time budget may be attached to this category.
     pub fn accepts_time_limit(&self) -> bool {
@@ -196,6 +274,17 @@ impl Category {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn every_group_is_home_to_its_own_category() {
+        for g in Group::ALL {
+            assert_eq!(Group::of_category(g.home_category()), g, "{g:?}");
+            assert_eq!(Group::from_slug(g.slug()), Some(g));
+            assert!(builtin_by_slug(g.home_category()).is_some());
+        }
+        assert_eq!(Group::of_category("short-form-video"), Group::Social);
+        assert_eq!(Group::of_category("my-own-category"), Group::Other);
+    }
 
     #[test]
     fn slugs_are_unique() {

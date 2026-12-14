@@ -3,7 +3,7 @@ use st_core::clock::TestClock;
 use st_core::limits::Limit;
 use st_core::limits::UsageSnapshot;
 use st_core::pin::verify_pin;
-use st_ipc::IpcError;
+use st_ipc::{BudgetMembersDto, IpcError};
 use std::sync::RwLock;
 
 fn base() -> Limit {
@@ -214,6 +214,27 @@ fn report_of(observations: Vec<ObservationDto>) -> Request {
     }
 }
 
+/// A budget group following one category, as a category limit used to be.
+fn group_following(db: &mut Db, slug: &str) -> i64 {
+    let category = db.category_id(slug).expect("category");
+    let members = st_core::limits::Members {
+        categories: vec![category],
+        ..Default::default()
+    };
+    db.create_group(None, &members, at("2026-08-20T08:00:00Z"))
+        .expect("group")
+}
+
+/// A budget group holding one app, as an app limit used to be.
+fn group_holding(db: &mut Db, app: i64) -> i64 {
+    let members = st_core::limits::Members {
+        added: vec![app],
+        ..Default::default()
+    };
+    db.create_group(None, &members, at("2026-08-20T08:00:00Z"))
+        .expect("group")
+}
+
 fn used_secs_for_key(db: &mut Db, key: &str, day: DayKey) -> i64 {
     let app = db
         .app_id_for_key(&AppKey::windows_exe(key))
@@ -221,7 +242,7 @@ fn used_secs_for_key(db: &mut Db, key: &str, day: DayKey) -> i64 {
         .expect("ingested app exists");
     db.day_snapshot(TEST_ACCOUNT, day)
         .expect("snapshot")
-        .seconds_used(&LimitTarget::App(app))
+        .app_seconds(app)
 }
 
 // -- Handler behaviour. ---------------------------------------------------
@@ -398,10 +419,10 @@ fn removing_the_pin_requires_a_credential_and_clears_the_whole_vault() {
 #[test]
 fn set_limit_tightening_applies_immediately() {
     let mut db = Db::open_in_memory().expect("db");
-    let games = db.category_id("games").expect("games");
+    let games = group_following(&mut db, "games");
     seed_game_app(&mut db, "C:\\games\\steam\\steam.exe");
     db.upsert_limit(
-        &Limit::new(1, LimitTarget::Category(games), 30),
+        &Limit::new(1, LimitTarget::Group(games), 30),
         at("2026-08-20T09:00:00Z"),
     )
     .expect("seed limit");
@@ -410,7 +431,7 @@ fn set_limit_tightening_applies_immediately() {
     let response = handle(
         &ctx,
         Request::SetLimit {
-            target: LimitTargetDto::Category { id: games },
+            target: LimitTargetDto::Group { id: games },
             default_minutes: 15,
             weekday_minutes: [None; 7],
             enabled: true,
@@ -425,10 +446,10 @@ fn set_limit_tightening_applies_immediately() {
 
 #[test]
 fn set_limit_loosening_waits_out_the_cooldown_then_promotes() {
-    let db = Db::open_in_memory().expect("db");
-    let games = db.category_id("games").expect("games");
+    let mut db = Db::open_in_memory().expect("db");
+    let games = group_following(&mut db, "games");
     db.upsert_limit(
-        &Limit::new(1, LimitTarget::Category(games), 30),
+        &Limit::new(1, LimitTarget::Group(games), 30),
         at("2026-08-20T09:00:00Z"),
     )
     .expect("seed limit");
@@ -437,7 +458,7 @@ fn set_limit_loosening_waits_out_the_cooldown_then_promotes() {
     let response = handle(
         &ctx,
         Request::SetLimit {
-            target: LimitTargetDto::Category { id: games },
+            target: LimitTargetDto::Group { id: games },
             default_minutes: 120,
             weekday_minutes: [None; 7],
             enabled: true,
@@ -470,7 +491,7 @@ fn a_guardians_raise_with_the_pin_applies_at_once() {
         handle(
             ctx,
             Request::SetLimit {
-                target: LimitTargetDto::Category { id: games },
+                target: LimitTargetDto::Group { id: games },
                 default_minutes: 120,
                 weekday_minutes: [None; 7],
                 enabled: true,
@@ -479,10 +500,10 @@ fn a_guardians_raise_with_the_pin_applies_at_once() {
         )
     };
     let seeded = || {
-        let db = Db::open_in_memory().expect("db");
-        let games = db.category_id("games").expect("games");
+        let mut db = Db::open_in_memory().expect("db");
+        let games = group_following(&mut db, "games");
         db.upsert_limit(
-            &Limit::new(1, LimitTarget::Category(games), 30),
+            &Limit::new(1, LimitTarget::Group(games), 30),
             at("2026-08-20T09:00:00Z"),
         )
         .expect("seed limit");
@@ -516,10 +537,10 @@ fn a_guardians_raise_with_the_pin_applies_at_once() {
 
 #[test]
 fn a_failed_limit_read_is_internal_rather_than_fail_open() {
-    let db = Db::open_in_memory().expect("db");
-    let games = db.category_id("games").expect("games");
+    let mut db = Db::open_in_memory().expect("db");
+    let games = group_following(&mut db, "games");
     db.upsert_limit(
-        &Limit::new(1, LimitTarget::Category(games), 30),
+        &Limit::new(1, LimitTarget::Group(games), 30),
         at("2026-08-20T09:00:00Z"),
     )
     .expect("seed limit");
@@ -532,7 +553,7 @@ fn a_failed_limit_read_is_internal_rather_than_fail_open() {
     let response = handle(
         &ctx,
         Request::SetLimit {
-            target: LimitTargetDto::Category { id: games },
+            target: LimitTargetDto::Group { id: games },
             default_minutes: 15,
             weekday_minutes: [None; 7],
             enabled: true,
@@ -543,30 +564,191 @@ fn a_failed_limit_read_is_internal_rather_than_fail_open() {
 }
 
 #[test]
-fn a_non_limitable_category_rejects_the_limit() {
+fn a_budget_cannot_follow_a_non_limitable_category_or_hold_nothing() {
     let db = Db::open_in_memory().expect("db");
     let dev = db.category_id("development").expect("development");
     let ctx = test_ctx(db, TestClock::new(at("2026-08-20T12:00:00Z"), 0));
+    let create = |members: BudgetMembersDto| {
+        handle(
+            &ctx,
+            Request::CreateBudget {
+                name: None,
+                members,
+                default_minutes: 30,
+                weekday_minutes: [None; 7],
+                pin: String::new(),
+            },
+        )
+    };
 
-    let response = handle(
-        &ctx,
-        Request::SetLimit {
-            target: LimitTargetDto::Category { id: dev },
-            default_minutes: 30,
-            weekday_minutes: [None; 7],
-            enabled: true,
-            pin: String::new(),
-        },
+    let following_dev = create(BudgetMembersDto {
+        categories: vec![dev],
+        ..Default::default()
+    });
+    assert_eq!(error_code(&following_dev), Some(ErrorCode::NotLimitable));
+    assert_eq!(
+        error_code(&create(BudgetMembersDto::default())),
+        Some(ErrorCode::BadRequest)
     );
-    assert_eq!(error_code(&response), Some(ErrorCode::NotLimitable));
+    assert_eq!(
+        error_code(&handle(
+            &ctx,
+            Request::SetLimit {
+                target: LimitTargetDto::Group { id: 404 },
+                default_minutes: 30,
+                weekday_minutes: [None; 7],
+                enabled: true,
+                pin: String::new(),
+            },
+        )),
+        Some(ErrorCode::NotFound),
+        "a limit needs its group"
+    );
+}
+
+#[test]
+fn a_new_budget_limits_its_group_and_its_apps_can_change() {
+    let mut db = Db::open_in_memory().expect("db");
+    let games = db.category_id("games").expect("games");
+    let steam = seed_game_app(&mut db, "C:\\games\\steam\\steam.exe");
+    record_usage(&mut db, steam, 40 * 60, DayKey(20260820));
+    let now = at("2026-08-20T12:00:00Z");
+    let ctx = test_ctx(db, TestClock::new(now, 0));
+
+    expect_accepted(
+        handle(
+            &ctx,
+            Request::CreateBudget {
+                name: Some("Games".into()),
+                members: BudgetMembersDto {
+                    categories: vec![games],
+                    ..Default::default()
+                },
+                default_minutes: 30,
+                weekday_minutes: [None; 7],
+                pin: String::new(),
+            },
+        ),
+        now,
+    );
+    let Response::Catalog(catalog) = handle(&ctx, Request::Catalog) else {
+        panic!("expected Catalog");
+    };
+    let LimitTargetDto::Group { id: group } = catalog.limits[0].target else {
+        panic!("a budget limits a group");
+    };
+    assert_eq!(catalog.limits[0].name.as_deref(), Some("Games"));
+    assert_eq!(catalog.limits[0].members.categories, vec![games]);
+    let summary = |ctx: &Ctx| {
+        let Response::DaySummary(dto) = handle(
+            ctx,
+            Request::DaySummary {
+                account_id: None,
+                pin: None,
+                day: DayKey(20260820),
+            },
+        ) else {
+            panic!("expected DaySummary");
+        };
+        dto
+    };
+    assert_eq!(summary(&ctx).budgets[0].used_seconds, 40 * 60);
+
+    // Leaving Steam out applies at once: its time stops counting.
+    expect_accepted(
+        handle(
+            &ctx,
+            Request::SetBudgetApps {
+                group_id: group,
+                name: None,
+                members: BudgetMembersDto {
+                    categories: vec![games],
+                    added: vec![],
+                    left_out: vec![steam],
+                },
+                pin: String::new(),
+            },
+        ),
+        now,
+    );
+    assert_eq!(summary(&ctx).budgets[0].used_seconds, 0);
+}
+
+#[test]
+fn changing_a_budgets_apps_needs_the_pin() {
+    let ctx = ctx_with_pin("1234");
+    let group = group_following(&mut lock_db(&ctx.db), "games");
+    let games = lock_db(&ctx.db).category_id("games").expect("games");
+    let change = |pin: &str| {
+        handle(
+            &ctx,
+            Request::SetBudgetApps {
+                group_id: group,
+                name: None,
+                members: BudgetMembersDto {
+                    categories: vec![games],
+                    added: vec![],
+                    left_out: vec![1],
+                },
+                pin: pin.into(),
+            },
+        )
+    };
+    assert_eq!(error_code(&change("")), Some(ErrorCode::BadPin));
+    assert!(matches!(change("1234"), Response::Accepted { .. }));
+}
+
+#[test]
+fn extending_an_app_adds_time_to_the_budget_blocking_it() {
+    let mut db = Db::open_in_memory().expect("db");
+    let steam = seed_game_app(&mut db, "C:\\games\\steam\\steam.exe");
+    record_usage(&mut db, steam, 40 * 60, DayKey(20260820));
+    let games = group_following(&mut db, "games");
+    db.upsert_limit(
+        &Limit::new(0, LimitTarget::Group(games), 30),
+        at("2026-08-20T09:00:00Z"),
+    )
+    .expect("limit");
+    db.upsert_limit(
+        &Limit::new(0, LimitTarget::Total, 600),
+        at("2026-08-20T09:00:00Z"),
+    )
+    .expect("total");
+    let now = at("2026-08-20T12:00:00Z");
+    let ctx = test_ctx(db, TestClock::new(now, 0));
+
+    expect_accepted(
+        handle(
+            &ctx,
+            Request::ExtendApp {
+                app_id: steam,
+                seconds: 15 * 60,
+                pin: String::new(),
+                account_id: None,
+            },
+        ),
+        now,
+    );
+    let snap = lock_db(&ctx.db)
+        .day_snapshot(TEST_ACCOUNT, DayKey(20260820))
+        .expect("snapshot");
+    assert!(
+        snap.active_timer_expires_utc(&LimitTarget::Group(games))
+            .is_some(),
+        "the spent budget got the time"
+    );
+    assert!(
+        snap.active_timer_expires_utc(&LimitTarget::Total).is_none(),
+        "the total had time left, so it is untouched"
+    );
 }
 
 #[test]
 fn delete_limit_applies_instantly() {
-    let db = Db::open_in_memory().expect("db");
-    let games = db.category_id("games").expect("games");
+    let mut db = Db::open_in_memory().expect("db");
+    let games = group_following(&mut db, "games");
     db.upsert_limit(
-        &Limit::new(1, LimitTarget::Category(games), 30),
+        &Limit::new(1, LimitTarget::Group(games), 30),
         at("2026-08-20T09:00:00Z"),
     )
     .expect("seed limit");
@@ -575,7 +757,7 @@ fn delete_limit_applies_instantly() {
     let response = handle(
         &ctx,
         Request::DeleteLimit {
-            target: LimitTargetDto::Category { id: games },
+            target: LimitTargetDto::Group { id: games },
             pin: String::new(),
         },
     );
@@ -589,10 +771,10 @@ fn delete_limit_applies_instantly() {
 
 #[test]
 fn disabling_a_limit_applies_instantly_while_loosening_still_waits() {
-    let db = Db::open_in_memory().expect("db");
-    let games = db.category_id("games").expect("games");
+    let mut db = Db::open_in_memory().expect("db");
+    let games = group_following(&mut db, "games");
     db.upsert_limit(
-        &Limit::new(1, LimitTarget::Category(games), 30),
+        &Limit::new(1, LimitTarget::Group(games), 30),
         at("2026-08-20T09:00:00Z"),
     )
     .expect("seed limit");
@@ -602,7 +784,7 @@ fn disabling_a_limit_applies_instantly_while_loosening_still_waits() {
     let response = handle(
         &ctx,
         Request::SetLimit {
-            target: LimitTargetDto::Category { id: games },
+            target: LimitTargetDto::Group { id: games },
             default_minutes: 30,
             weekday_minutes: [None; 7],
             enabled: false,
@@ -620,7 +802,7 @@ fn disabling_a_limit_applies_instantly_while_loosening_still_waits() {
     let response = handle(
         &ctx,
         Request::SetLimit {
-            target: LimitTargetDto::Category { id: games },
+            target: LimitTargetDto::Group { id: games },
             default_minutes: 120,
             weekday_minutes: [None; 7],
             enabled: true,
@@ -793,8 +975,9 @@ fn catalog_maps_apps_categories_and_limits() {
     let mut db = Db::open_in_memory().expect("db");
     let games = db.category_id("games").expect("games");
     let app = seed_game_app(&mut db, "C:\\games\\steam\\steam.exe");
+    let group = group_holding(&mut db, app);
     db.upsert_limit(
-        &Limit::new(7, LimitTarget::App(app), 45),
+        &Limit::new(7, LimitTarget::Group(group), 45),
         at("2026-08-20T09:00:00Z"),
     )
     .expect("limit");
@@ -812,7 +995,7 @@ fn catalog_maps_apps_categories_and_limits() {
     assert!(dto
         .categories
         .iter()
-        .any(|c| c.slug == "games" && c.kind == "limitable"));
+        .any(|c| c.slug == "games" && c.kind == "limitable" && c.group == "games"));
     assert!(dto
         .categories
         .iter()
@@ -821,19 +1004,22 @@ fn catalog_maps_apps_categories_and_limits() {
     assert_eq!(dto.limits.len(), 1);
     assert_eq!(
         dto.limits[0].target,
-        LimitTargetDto::App { id: app },
-        "the limit must point at the seeded app"
+        LimitTargetDto::Group { id: group },
+        "the limit must point at the app's group"
     );
+    assert_eq!(dto.limits[0].members.added, vec![app]);
+    assert_eq!(dto.limits[0].name, None);
     assert_eq!(dto.limits[0].default_minutes, 45);
 }
 
 #[test]
-fn day_summary_maps_rows_limit_seconds_and_blocked_flags() {
+fn day_summary_maps_rows_budgets_and_blocked_flags() {
     let mut db = Db::open_in_memory().expect("db");
     let app = seed_game_app(&mut db, "C:\\games\\steam\\steam.exe");
     record_usage(&mut db, app, 600, DayKey(20260820));
+    let group = group_holding(&mut db, app);
     db.upsert_limit(
-        &Limit::new(3, LimitTarget::App(app), 30),
+        &Limit::new(3, LimitTarget::Group(group), 30),
         at("2026-08-20T09:00:00Z"),
     )
     .expect("limit");
@@ -862,11 +1048,10 @@ fn day_summary_maps_rows_limit_seconds_and_blocked_flags() {
     assert_eq!(dto.apps.len(), 1);
     assert_eq!(dto.apps[0].id, app);
     assert_eq!(dto.apps[0].seconds, 600);
-    assert_eq!(dto.apps[0].limit_seconds, Some(1800));
-    assert_eq!(
-        dto.categories[0].limit_seconds, None,
-        "no category limit configured"
-    );
+    assert_eq!(dto.budgets.len(), 1);
+    assert_eq!(dto.budgets[0].target, LimitTargetDto::Group { id: group });
+    assert_eq!(dto.budgets[0].allowed_seconds, 1800);
+    assert_eq!(dto.budgets[0].used_seconds, 600);
     assert!(dto.apps[0].blocked, "the block must be surfaced honestly");
     assert_eq!(dto.categories.len(), 1);
     assert_eq!(dto.categories[0].seconds, 600);
@@ -1773,17 +1958,18 @@ fn verify_pin_checks_against_the_vault() {
 }
 
 #[test]
-fn day_summary_budgets_honour_weekday_overrides_disabled_limits_and_categories() {
+fn day_summary_budgets_honour_weekday_overrides_and_disabled_limits() {
     let mut db = Db::open_in_memory().expect("db");
     let app = seed_game_app(&mut db, "C:\\games\\steam\\steam.exe");
-    let games = db.category_id("games").expect("games");
+    let holding = group_holding(&mut db, app);
+    let games = group_following(&mut db, "games");
     // 2026-08-22 is a Saturday (Monday-first index 5).
     record_usage(&mut db, app, 600, DayKey(20260822));
-    let mut weekend = Limit::new(0, LimitTarget::App(app), 30);
+    let mut weekend = Limit::new(0, LimitTarget::Group(holding), 30);
     weekend.weekday_minutes[5] = Some(90);
     db.upsert_limit(&weekend, at("2026-08-22T09:00:00Z"))
         .expect("app limit");
-    let mut disabled = Limit::new(0, LimitTarget::Category(games), 60);
+    let mut disabled = Limit::new(0, LimitTarget::Group(games), 60);
     disabled.enabled = false;
     db.upsert_limit(&disabled, at("2026-08-22T09:00:00Z"))
         .expect("category limit");
@@ -1804,23 +1990,27 @@ fn day_summary_budgets_honour_weekday_overrides_disabled_limits_and_categories()
     };
     let dto = summary(&ctx);
     assert_eq!(
-        dto.apps[0].limit_seconds,
-        Some(90 * 60),
-        "Saturday override"
+        dto.budgets.len(),
+        1,
+        "a disabled limit is not a budget today"
     );
-    assert_eq!(dto.categories[0].limit_seconds, None, "disabled limit");
+    assert_eq!(dto.budgets[0].allowed_seconds, 90 * 60, "Saturday override");
 
-    let mut enabled = Limit::new(0, LimitTarget::Category(games), 60);
+    let mut enabled = Limit::new(0, LimitTarget::Group(games), 60);
     enabled.enabled = true;
     lock_db(&ctx.db)
         .upsert_limit(&enabled, at("2026-08-22T09:00:00Z"))
         .expect("enable");
     let dto = summary(&ctx);
-    let row = &dto.categories[0];
+    let games_use = dto
+        .budgets
+        .iter()
+        .find(|b| b.target == LimitTargetDto::Group { id: games })
+        .expect("games budget");
     assert_eq!(
-        row.limit_seconds.expect("budget") - row.seconds,
+        games_use.allowed_seconds - games_use.used_seconds,
         60 * 60 - 600,
-        "budget minus usage is the time left"
+        "allowance minus usage is the time left"
     );
 }
 
@@ -2011,7 +2201,7 @@ fn reports_from_two_accounts_are_counted_and_chained_separately() {
     let used = |id: i64| {
         db.day_snapshot(AccountId(id), DayKey(20260820))
             .expect("snapshot")
-            .seconds_used(&LimitTarget::App(app))
+            .app_seconds(app)
     };
     assert_eq!(used(1), 10);
     assert_eq!(used(2), 0);

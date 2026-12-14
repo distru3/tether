@@ -70,8 +70,11 @@ Listed so the UI stays honest and regressions are visible.
   expected: for a child, use a standard account.
 - **Ending the session helper** stops tracking and blocking until the service
   relaunches it (about 15 s).
-- **Store apps** all report as one host process, so per-app limits on them
-  don't work yet.
+- **Apps whose identity is borrowed**: a Store app that is starting or
+  suspended reports as `ApplicationFrameHost.exe` for that moment; a Python
+  script started by a relative path, a module (`-m`) or a renamed copy of a
+  game's executable counts as whatever its executable is. A budget that
+  follows a group catches a renamed game only once it is sorted into it.
 - **Hosts-file blocking** is defeated by a browser using its own encrypted DNS.
   Family DNS turns that off through browser policies and blocks DoT on port
   853, but a browser that ignores policies, a VPN or a portable browser with

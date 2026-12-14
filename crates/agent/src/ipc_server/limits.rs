@@ -1,4 +1,8 @@
-//! Limits and overrides, including the anti-impulse cooldown.
+//! Limits and overrides, including the anti-impulse cooldown, and budgets
+//! as groups of apps (docs/adr/0008-budgets-as-app-groups.md).
+
+use st_core::limits::Members;
+use st_ipc::BudgetMembersDto;
 
 use super::*;
 
@@ -63,6 +67,8 @@ pub(super) fn set_limit(ctx: &Ctx, spec: LimitSpec, now: DateTime<Utc>) -> Respo
             &st_core::limits::Limit {
                 id: 0,
                 target,
+                // The group keeps its members; `upsert_limit` writes minutes.
+                members: Members::default(),
                 default_minutes: spec.default_minutes,
                 weekday_minutes: spec.weekday_minutes,
                 enabled: spec.enabled,
@@ -176,23 +182,174 @@ pub(super) fn is_loosening(
 pub(super) fn validate_target(db: &Db, target: &LimitTarget) -> Result<(), ErrorCode> {
     match target {
         LimitTarget::Total => Ok(()),
-        LimitTarget::App(_) => Ok(()),
-        LimitTarget::Category(id) => {
-            let kind = db.category_kind(*id).ok().flatten();
-            match kind {
-                Some(CategoryKind::Limitable) => Ok(()),
-                Some(CategoryKind::BlockOnly) | Some(CategoryKind::NeverBlock) | None => {
-                    Err(ErrorCode::NotLimitable)
-                }
+        LimitTarget::Group(id) => match db.group_exists(*id) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(ErrorCode::NotFound),
+            Err(_) => Err(ErrorCode::Internal),
+        },
+    }
+}
+
+/// A budget's members, checked: it must hold something, and every category
+/// it follows must be one a time budget can apply to.
+fn validate_members(db: &Db, dto: &BudgetMembersDto) -> Result<Members, Box<Response>> {
+    if dto.categories.is_empty() && dto.added.is_empty() {
+        return Err(Box::new(bad_request(
+            "a budget needs at least one group or app".into(),
+        )));
+    }
+    for category in &dto.categories {
+        match db.category_kind(*category) {
+            Ok(Some(CategoryKind::Limitable)) => {}
+            Ok(_) => {
+                return Err(Box::new(Response::Error {
+                    code: ErrorCode::NotLimitable,
+                    message: format!("category {category} cannot carry a time limit"),
+                }))
             }
+            Err(e) => return Err(Box::new(error_internal(format!("read category: {e}")))),
         }
     }
+    Ok(Members {
+        categories: dto.categories.clone(),
+        added: dto.added.clone(),
+        left_out: dto.left_out.clone(),
+    })
+}
+
+/// A budget spec as sent by the UI's editor.
+#[derive(Debug, Clone)]
+pub(super) struct BudgetSpec {
+    pub(super) name: Option<String>,
+    pub(super) members: BudgetMembersDto,
+    pub(super) default_minutes: u32,
+    pub(super) weekday_minutes: [Option<u32>; 7],
+}
+
+/// A new budget: its group and its limit, at once (adding only tightens).
+pub(super) fn create_budget(ctx: &Ctx, spec: BudgetSpec, now: DateTime<Utc>) -> Response {
+    let mut db = lock_db(&ctx.db);
+    let members = match validate_members(&db, &spec.members) {
+        Ok(m) => m,
+        Err(response) => return *response,
+    };
+    let group = match db.create_group(spec.name.as_deref(), &members, now) {
+        Ok(id) => id,
+        Err(e) => return error_internal(format!("create budget: {e}")),
+    };
+    let limit = st_core::limits::Limit {
+        weekday_minutes: spec.weekday_minutes,
+        ..st_core::limits::Limit::group(0, group, members, spec.default_minutes)
+    };
+    if let Err(e) = db.upsert_limit(&limit, now) {
+        let _ = db.delete_unused_groups();
+        return error_internal(format!("create budget: {e}"));
+    }
+    accepted(now)
+}
+
+/// Change which apps a budget holds and its name. Applies at once; `auth`
+/// has already asked for the PIN (docs/adr/0008).
+pub(super) fn set_budget_apps(
+    ctx: &Ctx,
+    group: i64,
+    name: Option<String>,
+    members: BudgetMembersDto,
+    now: DateTime<Utc>,
+) -> Response {
+    let mut db = lock_db(&ctx.db);
+    let members = match validate_members(&db, &members) {
+        Ok(m) => m,
+        Err(response) => return *response,
+    };
+    match db.set_group(group, name.as_deref(), &members) {
+        Ok(()) => accepted(now),
+        Err(st_storage::StorageError::GroupNotFound(_)) => Response::Error {
+            code: ErrorCode::NotFound,
+            message: format!("budget group {group} not found"),
+        },
+        Err(e) => error_internal(format!("set budget apps: {e}")),
+    }
+}
+
+/// "+15 minutes" for one app: extra time on every budget that has run out
+/// for it, so it actually opens; if none has (it is not blocked by a
+/// budget), on the tightest one that holds it.
+pub(super) fn extend_app(
+    ctx: &Ctx,
+    account: AccountId,
+    app: i64,
+    seconds: i64,
+    now: DateTime<Utc>,
+) -> Response {
+    let targets = {
+        let db = lock_db(&ctx.db);
+        let day = DayKey::from_utc(
+            now,
+            ctx.clock.local_offset_seconds(),
+            read_recover(&ctx.policy, "policy").day_start_minutes,
+        );
+        let record = match db.app_record(app) {
+            Ok(Some(r)) => r,
+            Ok(None) => {
+                return Response::Error {
+                    code: ErrorCode::NotFound,
+                    message: format!("app {app} not found"),
+                }
+            }
+            Err(e) => return error_internal(format!("read app: {e}")),
+        };
+        let limits = match db.load_limits() {
+            Ok(l) => l,
+            Err(e) => return error_internal(format!("load limits: {e}")),
+        };
+        let snapshot = match db.day_snapshot(account, day) {
+            Ok(s) => s,
+            Err(e) => return error_internal(format!("read usage: {e}")),
+        };
+        let engine = st_core::limits::LimitEngine::with_default_warnings(limits);
+        let budgets = engine.budgets_for(
+            app,
+            &record.all_categories(),
+            day.weekday_index().unwrap_or(0),
+            &snapshot,
+        );
+        let spent: Vec<LimitTarget> = budgets
+            .iter()
+            .filter(|b| b.exhausted())
+            .map(|b| b.target)
+            .collect();
+        if spent.is_empty() {
+            budgets.first().map(|b| b.target).into_iter().collect()
+        } else {
+            spent
+        }
+    };
+    if targets.is_empty() {
+        return Response::Error {
+            code: ErrorCode::NotFound,
+            message: "no budget limits this app".into(),
+        };
+    }
+    for target in targets {
+        let dto = target_to_dto(target);
+        if let Response::Error { code, message } = grant_override(ctx, account, dto, seconds, now) {
+            return Response::Error { code, message };
+        }
+    }
+    accepted(now)
 }
 
 pub(super) fn dto_to_target(dto: &LimitTargetDto) -> Option<LimitTarget> {
     match dto {
-        LimitTargetDto::App { id } => Some(LimitTarget::App(*id)),
-        LimitTargetDto::Category { id } => Some(LimitTarget::Category(*id)),
+        LimitTargetDto::Group { id } => Some(LimitTarget::Group(*id)),
         LimitTargetDto::Total => Some(LimitTarget::Total),
+    }
+}
+
+pub(super) fn target_to_dto(target: LimitTarget) -> LimitTargetDto {
+    match target {
+        LimitTarget::Group(id) => LimitTargetDto::Group { id },
+        LimitTarget::Total => LimitTargetDto::Total,
     }
 }

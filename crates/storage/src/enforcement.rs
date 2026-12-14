@@ -197,9 +197,11 @@ mod tests {
 
     #[test]
     fn grant_override_is_recorded_and_read_back_by_the_snapshot() {
-        let db = Db::open_in_memory().expect("open");
-        let social = db.category_id("social-media").expect("social");
-        let target = LimitTarget::Category(social);
+        let mut db = Db::open_in_memory().expect("open");
+        let group = db
+            .create_group(None, &st_core::limits::Members::default(), now())
+            .expect("group");
+        let target = LimitTarget::Group(group);
         let day = DayKey(20260820);
 
         db.grant_override(ACCT, &target, day, 15 * 60, now(), Some("test"))

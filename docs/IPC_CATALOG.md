@@ -28,20 +28,25 @@ Every request on the local named pipe (`\\.\pipe\screentime`) and the Tauri comm
 | :--- | :--- | :--- | :--- |
 | `Ping` | None | `Pong` | Liveness probe. |
 | `Status` | None | `Status(StatusDto)` | Agent version, backends, tracking availability, PIN configuration, strict mode, `profile` (`self`/`guardian`; `#[serde(default)]`, so an older agent reads as `self`), and `account` (the caller's `AccountDto`, `None` when it could not be read). |
-| `DaySummary` | `day: DayKey`, `account_id?: i64`, `pin?: String` | `DaySummary(DaySummaryDto)` | Per-app and per-category usage rollups and chronological intervals for one day of one account (the caller's unless `account_id` names another; another account's needs the PIN). |
+| `DaySummary` | `day: DayKey`, `account_id?: i64`, `pin?: String` | `DaySummary(DaySummaryDto)` | Per-app and per-category usage rollups, each enabled budget's use (`budgets: [BudgetUseDto { target, used_seconds, allowed_seconds, timer_expires_utc }]`, counted exactly as the engine counts it) and chronological intervals for one day of one account (the caller's unless `account_id` names another; another account's needs the PIN). |
 | `WeeklySummary`| `end_day: DayKey`, `account_id?`, `pin?` | `WeeklySummary(WeeklySummaryDto)` | 7-day usage array ending at `end_day`, plus previous week's total seconds, for one account (same rule as `DaySummary`). |
 | `ListAccounts` | None | `Accounts(AccountsDto { accounts: [AccountDto { id, name, supervised, is_caller, last_seen_utc }] })` | Every Windows account Tether has met, by name. Free. |
-| `Catalog` | None | `Catalog(CatalogDto)` | Full list of apps, categories, current limits, and pending cooldown limits. |
+| `Catalog` | None | `Catalog(CatalogDto)` | Full list of apps, categories (each with its `group`: one of the eight `st_core::category::Group` slugs), current limits (each with its budget's `name` and `members: BudgetMembersDto { categories, added, left_out }`), and pending cooldown limits. |
 | `BlockedApps` | None | `BlockedApps(BlockedAppsDto)` | The caller's account's currently blocked applications, polled by the session helper for the block screen. |
 
 ### Mutations & Controls
 
+A `LimitTargetDto` is `{ kind: "group", id }` (a budget's group of apps, ADR 0008) or `{ kind: "total" }`.
+
 | Request Variant | Parameters | Response Variant | Invariants & Cooldown |
 | :--- | :--- | :--- | :--- |
+| `CreateBudget` | `name?: String`, `members: BudgetMembersDto`, `default_minutes: u32`, `weekday_minutes: [Option<u32>; 7]`, `pin: String` | `Accepted { effective_utc, hud }` | A new budget for a group of apps (ADR 0008): its group and its limit at once. It must follow a group or hold an app (`bad_request`), and every category it follows must be limitable (`not_limitable`). PIN when one is set, like `SetLimit`. |
+| `SetBudgetApps` | `group_id: i64`, `name?: String`, `members: BudgetMembersDto`, `pin: String` | `Accepted { effective_utc, hud }` | Replaces which apps a budget holds, and its name. Applies at once; **PIN when one is set**, whether it adds or leaves out an app (ADR 0008). `not_found` for an unknown group. |
 | `SetLimit` | `target: LimitTargetDto`, `default_minutes: u32`, `weekday_minutes: [Option<u32>; 7]`, `enabled: bool`, `pin: String` | `Accepted { effective_utc, hud }` | Tightening applies immediately. Loosening queues into `pending_limits` for `limit_cooldown_hours`, except with `profile = guardian` and a PIN set, where it applies immediately (ADR 0006). |
 | `DeleteLimit` | `target: LimitTargetDto`, `pin: String` | `Accepted { effective_utc, hud }` | Deleting is instant by owner decision. |
 | `CancelPendingLimit` | `target: LimitTargetDto`, `pin: String` | `Accepted { effective_utc, hud }` | Aborts a queued loosening change before it becomes active. |
 | `GrantOverride` | `target: LimitTargetDto`, `seconds: i64`, `pin: String`, `account_id?: i64` | `Accepted { effective_utc, hud }` | Grants +15m override to an account (the caller's by default). Rejected outright in strict mode or with invalid PIN. |
+| `ExtendApp` | `app_id: i64`, `seconds: i64`, `pin: String`, `account_id?: i64` | `Accepted { effective_utc, hud }` | "+15 minutes" for one app (block screen, Today): extra time on every budget that has run out for it, else on the tightest one holding it; `not_found` when no budget limits it. Same safeguards as `GrantOverride`. |
 | `SetAccountSupervised` | `account_id: i64`, `supervised: bool`, `pin?: String` | `Accepted` | Watch an account (free) or stop watching it (PIN). Stopping lifts the account's blocks at once. Audited as `account_supervision`. |
 | `Categorize` | `app_id: i64`, `primary: Option<i64>`, `tags: Vec<i64>`, `pin?: String` | `Accepted { effective_utc, hud }` | Reclassifies app. Primary drives reporting; tags affect limit matching. **PIN always** (moving an app to an unlimited category is a bypass). |
 | `CloseApps` | `app_id: i64`, `pin: String` | `Accepted { ... }` | User-initiated app termination from the block overlay. **No PIN when the app is currently blocked** (quitting only tightens); closing any other app needs the PIN. |

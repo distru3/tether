@@ -276,8 +276,44 @@ mod tests {
         .expect("interval");
     }
 
+    /// A budget group following Games. It takes the Games category's id
+    /// so [`budget`] can rebuild its members from the target alone.
+    fn games_group(db: &mut Db) -> i64 {
+        let games = db.category_id("games").expect("games");
+        db.conn()
+            .execute(
+                "INSERT INTO app_groups (id, name, created_utc)
+                 VALUES (?1, NULL, '2026-08-20T00:00:00Z')",
+                params![games],
+            )
+            .expect("group");
+        db.conn()
+            .execute(
+                "INSERT INTO group_categories (group_id, category_id) VALUES (?1, ?1)",
+                params![games],
+            )
+            .expect("follows games");
+        games
+    }
+
+    /// A limit on `target`; a group follows the category with its own id.
+    fn budget(target: st_core::limits::LimitTarget, minutes: u32) -> Limit {
+        match target {
+            st_core::limits::LimitTarget::Group(id) => Limit::group(
+                1,
+                id,
+                st_core::limits::Members {
+                    categories: vec![id],
+                    ..Default::default()
+                },
+                minutes,
+            ),
+            st_core::limits::LimitTarget::Total => Limit::new(1, target, minutes),
+        }
+    }
+
     fn engine_for(target: st_core::limits::LimitTarget) -> LimitEngine {
-        LimitEngine::with_default_warnings(vec![Limit::new(1, target, 0)])
+        LimitEngine::with_default_warnings(vec![budget(target, 0)])
     }
 
     fn steam_key() -> AppKey {
@@ -300,7 +336,7 @@ mod tests {
     #[test]
     fn exhausted_limit_records_a_block() {
         let mut db = Db::open_in_memory().expect("db");
-        let games = db.category_id("games").expect("games");
+        let games = games_group(&mut db);
 
         let app = seed_app(&mut db, "C:\\games\\steam\\steam.exe", "games");
         snapshot_usage(&mut db, app, 60 * 60);
@@ -310,7 +346,7 @@ mod tests {
             &mut enforcer,
             &mut db,
             &steam_key(),
-            st_core::limits::LimitTarget::Category(games),
+            st_core::limits::LimitTarget::Group(games),
             at("2026-08-20T12:00:00Z"),
         );
 
@@ -320,7 +356,7 @@ mod tests {
     #[test]
     fn downtime_schedule_blocks_non_allowlisted_apps() {
         let mut db = Db::open_in_memory().expect("db");
-        let games = db.category_id("games").expect("games");
+        let games = games_group(&mut db);
 
         let app = seed_app(&mut db, "C:\\games\\steam\\steam.exe", "games");
         snapshot_usage(&mut db, app, 10 * 60);
@@ -330,7 +366,7 @@ mod tests {
             &mut enforcer,
             &mut db,
             &steam_key(),
-            st_core::limits::LimitTarget::Category(games),
+            st_core::limits::LimitTarget::Group(games),
             at("2026-08-20T12:00:00Z"),
         );
         assert!(db.is_blocked(ACCT, SubjectRef::App(app)).expect("blocked"));
@@ -338,7 +374,7 @@ mod tests {
         // A +15 override lifts the budget -> next tick must clear the block.
         db.grant_override(
             ACCT,
-            &st_core::limits::LimitTarget::Category(games),
+            &st_core::limits::LimitTarget::Group(games),
             DayKey(20260820),
             15 * 60,
             at("2026-08-20T12:01:00Z"),
@@ -349,7 +385,7 @@ mod tests {
             &mut enforcer,
             &mut db,
             &steam_key(),
-            st_core::limits::LimitTarget::Category(games),
+            st_core::limits::LimitTarget::Group(games),
             at("2026-08-20T12:02:00Z"),
         );
         assert!(!db
@@ -428,7 +464,7 @@ mod tests {
     #[test]
     fn blocks_are_cleared_on_day_rollover() {
         let mut db = Db::open_in_memory().expect("db");
-        let games = db.category_id("games").expect("games");
+        let games = games_group(&mut db);
 
         let app = seed_app(&mut db, "C:\\games\\steam\\steam.exe", "games");
         snapshot_usage(&mut db, app, 60 * 60);
@@ -438,13 +474,13 @@ mod tests {
             &mut enforcer,
             &mut db,
             &steam_key(),
-            st_core::limits::LimitTarget::Category(games),
+            st_core::limits::LimitTarget::Group(games),
             at("2026-08-20T22:00:00Z"),
         );
         assert!(db.is_blocked(ACCT, SubjectRef::App(app)).expect("blocked"));
 
         // Next day: everything is unblocked.
-        let engine = engine_for(st_core::limits::LimitTarget::Category(games));
+        let engine = engine_for(st_core::limits::LimitTarget::Group(games));
         enforcer
             .tick(&mut db, &engine, &[], at("2026-08-21T06:00:00Z"), 0, 0)
             .expect("tick");
@@ -454,7 +490,7 @@ mod tests {
     #[test]
     fn a_zero_limit_blocks_immediately_without_usage() {
         let mut db = Db::open_in_memory().expect("db");
-        let games = db.category_id("games").expect("games");
+        let games = games_group(&mut db);
 
         seed_app(&mut db, "C:\\games\\steam\\steam.exe", "games");
         let mut enforcer = Enforcer::new();
@@ -462,7 +498,7 @@ mod tests {
             &mut enforcer,
             &mut db,
             &steam_key(),
-            st_core::limits::LimitTarget::Category(games),
+            st_core::limits::LimitTarget::Group(games),
             at("2026-08-20T12:00:00Z"),
         );
 
@@ -483,7 +519,7 @@ mod tests {
     #[test]
     fn a_live_block_survives_an_enforcer_restart_on_the_same_day() {
         let mut db = Db::open_in_memory().expect("db");
-        let games = db.category_id("games").expect("games");
+        let games = games_group(&mut db);
         let app = seed_app(&mut db, "C:\\games\\steam\\steam.exe", "games");
         snapshot_usage(&mut db, app, 60 * 60);
 
@@ -492,7 +528,7 @@ mod tests {
             &mut enforcer,
             &mut db,
             &steam_key(),
-            st_core::limits::LimitTarget::Category(games),
+            st_core::limits::LimitTarget::Group(games),
             at("2026-08-20T12:00:00Z"),
         );
         // Discard the first enforcer: everything below is a fresh instance over
@@ -502,7 +538,7 @@ mod tests {
         restarted
             .tick(
                 &mut db,
-                &engine_for(st_core::limits::LimitTarget::Category(games)),
+                &engine_for(st_core::limits::LimitTarget::Group(games)),
                 &[],
                 at("2026-08-20T12:05:00Z"),
                 0,
@@ -520,7 +556,7 @@ mod tests {
     #[test]
     fn an_expired_block_lifts_without_a_day_rollover() {
         let mut db = Db::open_in_memory().expect("db");
-        let games = db.category_id("games").expect("games");
+        let games = games_group(&mut db);
         let app = seed_app(&mut db, "C:\\games\\steam\\steam.exe", "games");
 
         // Hand-set a short block so expiry falls inside one day.
@@ -537,7 +573,7 @@ mod tests {
         enforcer
             .tick(
                 &mut db,
-                &engine_for(st_core::limits::LimitTarget::Category(games)),
+                &engine_for(st_core::limits::LimitTarget::Group(games)),
                 &[],
                 at("2026-08-20T12:02:00Z"),
                 0,
@@ -552,7 +588,7 @@ mod tests {
     #[test]
     fn a_legacy_block_without_an_expiry_does_not_survive_startup() {
         let mut db = Db::open_in_memory().expect("db");
-        let games = db.category_id("games").expect("games");
+        let games = games_group(&mut db);
         let app = seed_app(&mut db, "C:\\games\\steam\\steam.exe", "games");
         db.set_block(
             ACCT,
@@ -567,7 +603,7 @@ mod tests {
         enforcer
             .tick(
                 &mut db,
-                &engine_for(st_core::limits::LimitTarget::Category(games)),
+                &engine_for(st_core::limits::LimitTarget::Group(games)),
                 &[],
                 at("2026-08-20T12:00:00Z"),
                 0,
@@ -583,7 +619,7 @@ mod tests {
     #[test]
     fn a_new_block_expires_at_the_end_of_the_local_day() {
         let mut db = Db::open_in_memory().expect("db");
-        let games = db.category_id("games").expect("games");
+        let games = games_group(&mut db);
         let app = seed_app(&mut db, "C:\\games\\steam\\steam.exe", "games");
         snapshot_usage(&mut db, app, 60 * 60);
 
@@ -594,7 +630,7 @@ mod tests {
         enforcer
             .tick(
                 &mut db,
-                &engine_for(st_core::limits::LimitTarget::Category(games)),
+                &engine_for(st_core::limits::LimitTarget::Group(games)),
                 &[(ACCT, steam_key())],
                 at("2026-08-20T23:30:00Z"),
                 tz,
@@ -638,7 +674,7 @@ mod tests {
             .expect("kim");
         assert_eq!(sam, ACCT, "the fixtures record usage for the first account");
         db.set_account_supervised(kim, false).expect("unwatch kim");
-        let games = db.category_id("games").expect("games");
+        let games = games_group(&mut db);
         let app = seed_app(&mut db, "C:\\games\\steam\\steam.exe", "games");
         snapshot_usage(&mut db, app, 60 * 60);
         db.record_interval(&st_core::model::UsageInterval {
@@ -664,9 +700,8 @@ mod tests {
             .tick(
                 &mut db,
                 // 30 minutes: Sam's hour uses it up, Alex's nothing does not.
-                &LimitEngine::with_default_warnings(vec![Limit::new(
-                    1,
-                    st_core::limits::LimitTarget::Category(games),
+                &LimitEngine::with_default_warnings(vec![budget(
+                    st_core::limits::LimitTarget::Group(games),
                     30,
                 )]),
                 &[(sam, steam_key()), (alex, steam_key()), (kim, steam_key())],

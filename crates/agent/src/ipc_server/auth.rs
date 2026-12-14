@@ -155,13 +155,18 @@ pub(super) fn authorize(ctx: &Ctx, caller: Caller, request: &Request) -> Result<
             }
         }
 
+        // Changing which apps a budget holds needs the PIN whichever way it
+        // goes: leaving an app out loosens like removing a limit
+        // (docs/adr/0008).
         Request::SetLimit { pin, .. }
+        | Request::CreateBudget { pin, .. }
+        | Request::SetBudgetApps { pin, .. }
         | Request::DeleteLimit { pin, .. }
         | Request::CancelPendingLimit { pin, .. }
         | Request::RemoveManualBlock { pin, .. }
         | Request::VerifyPin { pin } => require_pin(ctx, pin),
 
-        Request::GrantOverride { pin, .. } => {
+        Request::GrantOverride { pin, .. } | Request::ExtendApp { pin, .. } => {
             if read_recover(&ctx.policy, "policy").strict_mode {
                 return Err(Denied::new(
                     ErrorCode::StrictMode,

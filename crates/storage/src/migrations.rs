@@ -23,6 +23,7 @@ pub(crate) const MIGRATIONS: &[(i64, &str)] = &[
         7,
         include_str!("../migrations/0007_classification_source.sql"),
     ),
+    (8, include_str!("../migrations/0008_budget_groups.sql")),
 ];
 
 impl Db {
@@ -179,6 +180,74 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("version");
         assert_eq!(version, MIGRATIONS[MIGRATIONS.len() - 1].0);
+
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 0008 turns every app and category limit into a budget group that
+    /// limits the same apps, and moves queued changes and extra time with it.
+    #[test]
+    fn upgrade_turns_limits_into_groups_that_limit_the_same_apps() {
+        let dir = temp_dir("budget-groups");
+        let path = dir.join("v7.db");
+        {
+            let conn = Connection::open(&path).expect("create v7 db");
+            for (_, sql) in &MIGRATIONS[..7] {
+                conn.execute_batch(sql).expect("schema");
+            }
+            conn.pragma_update(None, "user_version", 7).expect("v7");
+            conn.execute_batch(
+                "INSERT INTO categories (id, slug, name, kind, color, builtin)
+                   VALUES (40, 'games', 'Games', 'limitable', '#000000', 1);
+                 INSERT INTO apps (id, app_key, display_name, primary_category_id,
+                                   first_seen_utc, last_seen_utc)
+                   VALUES (9, 'win-exe:c:\\x\\tiktok.exe', 'TikTok', 40,
+                           '2026-08-20T09:00:00Z', '2026-08-20T09:00:00Z');
+                 INSERT INTO limits (id, target_type, target_id, default_minutes, created_utc)
+                   VALUES (1, 'category', 40, 60, '2026-08-20T09:00:00Z'),
+                          (2, 'app', 9, 15, '2026-08-20T09:00:00Z'),
+                          (3, 'total', NULL, 180, '2026-08-20T09:00:00Z');
+                 INSERT INTO pending_limits (target_type, target_id, action, default_minutes,
+                                             weekday_minutes, enabled, effective_from_utc)
+                   VALUES ('category', 40, 'update', 90,
+                           '[null,null,null,null,null,null,null]', 1, '2026-08-21T09:00:00Z'),
+                          ('app', 77, 'delete', NULL, NULL, NULL, '2026-08-21T09:00:00Z');
+                 INSERT INTO overrides (target_type, target_id, day_key, granted_secs,
+                                        granted_utc, account_id)
+                   VALUES ('app', 9, 20260820, 600, '2026-08-20T09:00:00Z', 0);",
+            )
+            .expect("seed v7 limits");
+        }
+
+        let db = Db::open(&path).expect("upgrade");
+        use st_core::limits::LimitTarget;
+        let limits = db.load_limits().expect("limits");
+        assert_eq!(limits.len(), 3);
+        let by_id = |id: i64| limits.iter().find(|l| l.id == id).expect("limit");
+        assert_eq!(by_id(1).target, LimitTarget::Group(1));
+        assert_eq!(by_id(1).members.categories, vec![40]);
+        assert_eq!(by_id(1).default_minutes, 60);
+        assert_eq!(by_id(2).target, LimitTarget::Group(2));
+        assert_eq!(by_id(2).members.added, vec![9]);
+        assert_eq!(by_id(3).target, LimitTarget::Total);
+
+        let pending = db.list_pending_limits().expect("pending");
+        assert_eq!(
+            pending.len(),
+            1,
+            "a change for a target with no limit is dropped"
+        );
+        assert_eq!(pending[0].target, Some(LimitTarget::Group(1)));
+        assert_eq!(pending[0].default_minutes, Some(90));
+
+        let target: (String, Option<i64>) = db
+            .conn()
+            .query_row("SELECT target_type, target_id FROM overrides", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .expect("override");
+        assert_eq!(target, ("group".to_string(), Some(2)));
 
         drop(db);
         let _ = std::fs::remove_dir_all(&dir);

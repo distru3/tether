@@ -73,29 +73,24 @@ pub(super) fn day_summary(ctx: &Ctx, account: AccountId, day: DayKey) -> Respons
     let now = ctx.clock.now_utc();
     let snapshot = db.day_snapshot(account, summary.day).ok();
 
-    // The row's budget, defined so that `limit_seconds - seconds` is exactly
-    // the time left on that limit today: the weekday-resolved allowance minus
-    // what the engine counts against it (for a category, that includes
-    // tagged apps, which the row's primary-only `seconds` does not). Disabled
-    // limits have no budget. Previously this used `default_minutes` for app
-    // rows only, ignoring weekday overrides and the enabled flag, and never
-    // filled category rows.
+    // Each enabled budget's use today, exactly as the engine counts it: the
+    // weekday-resolved allowance and the seconds of the apps it holds now.
     let limits = db.load_limits().unwrap_or_default();
     let weekday = summary.day.weekday_index().unwrap_or(0);
-    let limit_secs_for = |target: LimitTarget, row_seconds: i64| -> Option<i64> {
-        let limit = limits.iter().find(|l| l.enabled && l.target == target)?;
-        let used = snapshot
-            .as_ref()
-            .map_or(row_seconds, |s| s.seconds_used(&target));
-        Some(row_seconds + limit.allowed_secs_for_weekday(weekday) - used)
-    };
-    let timer_expires = |target: LimitTarget| -> Option<String> {
-        snapshot
-            .as_ref()
-            .and_then(|s| s.active_timer_expires_utc(&target))
-            .filter(|t| *t > now)
-            .map(|t| t.to_rfc3339())
-    };
+    let budgets = limits
+        .iter()
+        .filter(|l| l.enabled)
+        .map(|l| st_ipc::BudgetUseDto {
+            target: target_to_dto(l.target),
+            used_seconds: snapshot.as_ref().map_or(0, |s| s.seconds_used(&l.target)),
+            allowed_seconds: l.allowed_secs_for_weekday(weekday),
+            timer_expires_utc: snapshot
+                .as_ref()
+                .and_then(|s| s.active_timer_expires_utc(&l.target))
+                .filter(|t| *t > now)
+                .map(|t| t.to_rfc3339()),
+        })
+        .collect();
 
     Response::DaySummary(st_ipc::DaySummaryDto {
         day: summary.day,
@@ -108,9 +103,7 @@ pub(super) fn day_summary(ctx: &Ctx, account: AccountId, day: DayKey) -> Respons
                 label: a.label,
                 seconds: a.seconds,
                 color: Some(a.category_color),
-                limit_seconds: limit_secs_for(LimitTarget::App(a.id), a.seconds),
                 blocked: blocked_apps.contains(&a.id),
-                timer_expires_utc: timer_expires(LimitTarget::App(a.id)),
             })
             .collect(),
         categories: summary
@@ -121,11 +114,10 @@ pub(super) fn day_summary(ctx: &Ctx, account: AccountId, day: DayKey) -> Respons
                 label: c.name,
                 seconds: c.seconds,
                 color: Some(c.color),
-                limit_seconds: limit_secs_for(LimitTarget::Category(c.id), c.seconds),
                 blocked: false,
-                timer_expires_utc: timer_expires(LimitTarget::Category(c.id)),
             })
             .collect(),
+        budgets,
         intervals: summary
             .intervals
             .into_iter()
@@ -199,7 +191,7 @@ pub(super) fn catalog(ctx: &Ctx, account: AccountId) -> Response {
             .into_iter()
             .map(|c| st_ipc::CategoryDto {
                 id: c.id,
-                slug: c.slug,
+                slug: c.slug.clone(),
                 name: c.name,
                 kind: match c.kind {
                     CategoryKind::Limitable => "limitable",
@@ -207,6 +199,9 @@ pub(super) fn catalog(ctx: &Ctx, account: AccountId) -> Response {
                     CategoryKind::NeverBlock => "never_block",
                 }
                 .to_string(),
+                group: st_core::category::Group::of_category(&c.slug)
+                    .slug()
+                    .to_string(),
                 color: c.color,
                 builtin: c.builtin,
             })
@@ -253,11 +248,7 @@ pub(super) fn limit_to_dto(
     now: DateTime<Utc>,
 ) -> Option<st_ipc::LimitDto> {
     let limit = row.to_limit()?;
-    let target = match limit.target {
-        LimitTarget::App(id) => LimitTargetDto::App { id },
-        LimitTarget::Category(id) => LimitTargetDto::Category { id },
-        LimitTarget::Total => LimitTargetDto::Total,
-    };
+    let target = target_to_dto(limit.target);
     let timer_expires_utc = snapshot
         .and_then(|s| s.active_timer_expires_utc(&limit.target))
         .filter(|t| *t > now)
@@ -265,6 +256,12 @@ pub(super) fn limit_to_dto(
     Some(st_ipc::LimitDto {
         id: limit.id,
         target,
+        name: row.name.clone(),
+        members: st_ipc::BudgetMembersDto {
+            categories: limit.members.categories,
+            added: limit.members.added,
+            left_out: limit.members.left_out,
+        },
         default_minutes: limit.default_minutes,
         weekday_minutes: limit.weekday_minutes,
         enabled: limit.enabled,
@@ -275,12 +272,7 @@ pub(super) fn limit_to_dto(
 pub(super) fn pending_limit_to_dto(
     row: &st_storage::PendingLimitRow,
 ) -> Option<st_ipc::PendingLimitDto> {
-    let target = match row.target {
-        Some(LimitTarget::App(id)) => LimitTargetDto::App { id },
-        Some(LimitTarget::Category(id)) => LimitTargetDto::Category { id },
-        Some(LimitTarget::Total) => LimitTargetDto::Total,
-        None => return None,
-    };
+    let target = target_to_dto(row.target?);
     Some(st_ipc::PendingLimitDto {
         id: row.id,
         target,

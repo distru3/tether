@@ -834,8 +834,8 @@ fn close_app_direct(app_id: i64, pid: u32, target_hwnd: isize) -> bool {
 /// "+15 minutes" from the overlay, carrying whatever the pad collected (empty
 /// when no PIN is configured, which the agent accepts in that mode alone).
 fn extend_app(app_id: i64, pin: &str) -> bool {
-    match request_agent(Request::GrantOverride {
-        target: st_ipc::LimitTargetDto::App { id: app_id },
+    match request_agent(Request::ExtendApp {
+        app_id,
         seconds: 15 * 60,
         pin: pin.to_string(),
         account_id: None,

@@ -1,24 +1,49 @@
 //! The limits engine: given today's usage, decide whether an app may run.
 //!
+//! A budget is a group of apps (docs/adr/0008-budgets-as-app-groups.md):
+//! the apps in the categories it follows, plus apps added by hand, minus
+//! apps left out. [`Members`] decides who is in.
+//!
 //! # Most-restrictive-wins
 //!
-//! Because an app can belong to several categories *and* carry its own limit
-//! *and* be covered by the total daily budget, several limits can apply at once.
-//! The engine always honours the tightest one. Anything else produces the
-//! outcome nobody wants: a "30 minutes of social media" rule that is quietly
-//! defeated by a looser per-app rule.
+//! An app can be in several budgets *and* under the total daily budget, so
+//! several limits can apply at once. The engine always honours the tightest
+//! one. Anything else produces the outcome nobody wants: a "30 minutes of
+//! social media" rule that is quietly defeated by a looser one.
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{AppId, CategoryId};
+use crate::model::{AppId, CategoryId, GroupId};
 
 /// What a limit applies to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LimitTarget {
-    App(AppId),
-    Category(CategoryId),
+    /// A budget's group of apps.
+    Group(GroupId),
     /// Total screen time across everything blockable.
     Total,
+}
+
+/// The apps a budget holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Members {
+    /// Every app in one of these categories (primary or tag) counts...
+    pub categories: Vec<CategoryId>,
+    /// ...and so do these apps, whatever their category...
+    pub added: Vec<AppId>,
+    /// ...except these.
+    pub left_out: Vec<AppId>,
+}
+
+impl Members {
+    /// Whether an app with these categories is in the group. An app both
+    /// added and left out is out: leaving out is the later, narrower word.
+    pub fn holds(&self, app: AppId, categories: &[CategoryId]) -> bool {
+        if self.left_out.contains(&app) {
+            return false;
+        }
+        self.added.contains(&app) || categories.iter().any(|c| self.categories.contains(c))
+    }
 }
 
 /// A daily time budget.
@@ -26,6 +51,8 @@ pub enum LimitTarget {
 pub struct Limit {
     pub id: i64,
     pub target: LimitTarget,
+    /// Who the budget covers. Empty, and unused, for [`LimitTarget::Total`].
+    pub members: Members,
     /// Budget used on days with no specific override.
     pub default_minutes: u32,
     /// Per-weekday overrides, Monday at index 0 through Sunday at index 6.
@@ -39,9 +66,18 @@ impl Limit {
         Self {
             id,
             target,
+            members: Members::default(),
             default_minutes,
             weekday_minutes: [None; 7],
             enabled: true,
+        }
+    }
+
+    /// A budget for a group of apps.
+    pub fn group(id: i64, group: GroupId, members: Members, default_minutes: u32) -> Self {
+        Self {
+            members,
+            ..Self::new(id, LimitTarget::Group(group), default_minutes)
         }
     }
 
@@ -261,8 +297,7 @@ impl LimitEngine {
 fn applies_to(limit: &Limit, app: AppId, categories: &[CategoryId]) -> bool {
     match limit.target {
         LimitTarget::Total => true,
-        LimitTarget::App(id) => id == app,
-        LimitTarget::Category(cid) => categories.contains(&cid),
+        LimitTarget::Group(_) => limit.members.holds(app, categories),
     }
 }
 
@@ -302,6 +337,33 @@ mod tests {
     const TIKTOK: AppId = 1;
     const SOCIAL: CategoryId = 10;
     const SHORTFORM: CategoryId = 11;
+
+    /// A budget following one category, as a category limit used to be.
+    /// Its group id is the category's, so the tests read naturally.
+    fn following(id: i64, category: CategoryId, minutes: u32) -> Limit {
+        Limit::group(
+            id,
+            category,
+            Members {
+                categories: vec![category],
+                ..Members::default()
+            },
+            minutes,
+        )
+    }
+
+    /// A budget holding one app, as an app limit used to be.
+    fn holding(id: i64, app: AppId, minutes: u32) -> Limit {
+        Limit::group(
+            id,
+            1000 + app,
+            Members {
+                added: vec![app],
+                ..Members::default()
+            },
+            minutes,
+        )
+    }
     const MONDAY: usize = 0;
     const SUNDAY: usize = 6;
 
@@ -317,17 +379,13 @@ mod tests {
 
     #[test]
     fn exhausted_budget_blocks() {
-        let engine = LimitEngine::with_default_warnings(vec![Limit::new(
-            1,
-            LimitTarget::Category(SOCIAL),
-            30,
-        )]);
-        let usage = FakeUsage::default().used(LimitTarget::Category(SOCIAL), 30 * 60);
+        let engine = LimitEngine::with_default_warnings(vec![following(1, SOCIAL, 30)]);
+        let usage = FakeUsage::default().used(LimitTarget::Group(SOCIAL), 30 * 60);
 
         assert_eq!(
             engine.evaluate(TIKTOK, &[SOCIAL], true, MONDAY, &usage, chrono::Utc::now()),
             Decision::Block {
-                binding: LimitTarget::Category(SOCIAL)
+                binding: LimitTarget::Group(SOCIAL)
             }
         );
     }
@@ -337,12 +395,12 @@ mod tests {
         // TikTok is Social Media (60 min) and Short-Form Video (15 min).
         // The 15-minute rule must win.
         let engine = LimitEngine::with_default_warnings(vec![
-            Limit::new(1, LimitTarget::Category(SOCIAL), 60),
-            Limit::new(2, LimitTarget::Category(SHORTFORM), 15),
+            following(1, SOCIAL, 60),
+            following(2, SHORTFORM, 15),
         ]);
         let usage = FakeUsage::default()
-            .used(LimitTarget::Category(SOCIAL), 16 * 60)
-            .used(LimitTarget::Category(SHORTFORM), 16 * 60);
+            .used(LimitTarget::Group(SOCIAL), 16 * 60)
+            .used(LimitTarget::Group(SHORTFORM), 16 * 60);
 
         assert_eq!(
             engine.evaluate(
@@ -354,7 +412,7 @@ mod tests {
                 chrono::Utc::now()
             ),
             Decision::Block {
-                binding: LimitTarget::Category(SHORTFORM)
+                binding: LimitTarget::Group(SHORTFORM)
             }
         );
     }
@@ -362,10 +420,10 @@ mod tests {
     #[test]
     fn a_loose_per_app_limit_cannot_defeat_a_tight_category_limit() {
         let engine = LimitEngine::with_default_warnings(vec![
-            Limit::new(1, LimitTarget::App(TIKTOK), 240),
-            Limit::new(2, LimitTarget::Category(SHORTFORM), 15),
+            holding(1, TIKTOK, 240),
+            following(2, SHORTFORM, 15),
         ]);
-        let usage = FakeUsage::default().used(LimitTarget::Category(SHORTFORM), 20 * 60);
+        let usage = FakeUsage::default().used(LimitTarget::Group(SHORTFORM), 20 * 60);
 
         assert!(engine
             .evaluate(
@@ -407,14 +465,10 @@ mod tests {
 
     #[test]
     fn warns_at_the_tightest_threshold_crossed() {
-        let engine = LimitEngine::with_default_warnings(vec![Limit::new(
-            1,
-            LimitTarget::Category(SOCIAL),
-            30,
-        )]);
+        let engine = LimitEngine::with_default_warnings(vec![following(1, SOCIAL, 30)]);
 
         // 4 minutes left -> the 5-minute warning, not the 10-minute one.
-        let usage = FakeUsage::default().used(LimitTarget::Category(SOCIAL), 26 * 60);
+        let usage = FakeUsage::default().used(LimitTarget::Group(SOCIAL), 26 * 60);
         match engine.evaluate(TIKTOK, &[SOCIAL], true, MONDAY, &usage, chrono::Utc::now()) {
             Decision::Warn {
                 threshold_secs,
@@ -428,7 +482,7 @@ mod tests {
         }
 
         // 30 seconds left -> the 1-minute warning.
-        let usage = FakeUsage::default().used(LimitTarget::Category(SOCIAL), 29 * 60 + 30);
+        let usage = FakeUsage::default().used(LimitTarget::Group(SOCIAL), 29 * 60 + 30);
         match engine.evaluate(TIKTOK, &[SOCIAL], true, MONDAY, &usage, chrono::Utc::now()) {
             Decision::Warn { threshold_secs, .. } => assert_eq!(threshold_secs, 60),
             other => panic!("expected Warn, got {other:?}"),
@@ -437,10 +491,10 @@ mod tests {
 
     #[test]
     fn weekday_overrides_replace_the_default() {
-        let mut limit = Limit::new(1, LimitTarget::Category(SOCIAL), 30);
+        let mut limit = following(1, SOCIAL, 30);
         limit.weekday_minutes[SUNDAY] = Some(120);
         let engine = LimitEngine::with_default_warnings(vec![limit]);
-        let usage = FakeUsage::default().used(LimitTarget::Category(SOCIAL), 45 * 60);
+        let usage = FakeUsage::default().used(LimitTarget::Group(SOCIAL), 45 * 60);
 
         // Blocked on a Monday...
         assert!(engine
@@ -454,12 +508,8 @@ mod tests {
 
     #[test]
     fn an_override_grant_unblocks_until_it_is_consumed() {
-        let engine = LimitEngine::with_default_warnings(vec![Limit::new(
-            1,
-            LimitTarget::Category(SOCIAL),
-            30,
-        )]);
-        let target = LimitTarget::Category(SOCIAL);
+        let engine = LimitEngine::with_default_warnings(vec![following(1, SOCIAL, 30)]);
+        let target = LimitTarget::Group(SOCIAL);
 
         let usage = FakeUsage::default().used(target, 31 * 60);
         assert!(engine
@@ -477,10 +527,10 @@ mod tests {
 
     #[test]
     fn disabled_limits_are_ignored() {
-        let mut limit = Limit::new(1, LimitTarget::Category(SOCIAL), 1);
+        let mut limit = following(1, SOCIAL, 1);
         limit.enabled = false;
         let engine = LimitEngine::with_default_warnings(vec![limit]);
-        let usage = FakeUsage::default().used(LimitTarget::Category(SOCIAL), 99 * 60);
+        let usage = FakeUsage::default().used(LimitTarget::Group(SOCIAL), 99 * 60);
 
         assert!(!engine
             .evaluate(TIKTOK, &[SOCIAL], true, MONDAY, &usage, chrono::Utc::now())
@@ -489,11 +539,7 @@ mod tests {
 
     #[test]
     fn a_zero_minute_limit_blocks_immediately() {
-        let engine = LimitEngine::with_default_warnings(vec![Limit::new(
-            1,
-            LimitTarget::Category(SOCIAL),
-            0,
-        )]);
+        let engine = LimitEngine::with_default_warnings(vec![following(1, SOCIAL, 0)]);
         assert!(engine
             .evaluate(
                 TIKTOK,
@@ -507,17 +553,57 @@ mod tests {
     }
 
     #[test]
+    fn a_budget_holds_its_categories_and_added_apps_but_not_those_left_out() {
+        let members = Members {
+            categories: vec![SOCIAL],
+            added: vec![7],
+            left_out: vec![TIKTOK],
+        };
+        assert!(members.holds(2, &[SOCIAL]), "followed category");
+        assert!(members.holds(7, &[]), "added by hand");
+        assert!(!members.holds(TIKTOK, &[SOCIAL]), "left out");
+        assert!(!members.holds(3, &[SHORTFORM]), "another category");
+    }
+
+    #[test]
+    fn an_app_left_out_of_one_budget_still_counts_for_the_total() {
+        let social = Limit::group(
+            1,
+            SOCIAL,
+            Members {
+                categories: vec![SOCIAL],
+                left_out: vec![TIKTOK],
+                ..Members::default()
+            },
+            10,
+        );
+        let engine =
+            LimitEngine::with_default_warnings(vec![social, Limit::new(2, LimitTarget::Total, 60)]);
+        let usage = FakeUsage::default()
+            .used(LimitTarget::Group(SOCIAL), 99 * 60)
+            .used(LimitTarget::Total, 99 * 60);
+        assert_eq!(
+            engine.evaluate(TIKTOK, &[SOCIAL], true, MONDAY, &usage, chrono::Utc::now()),
+            Decision::Block {
+                binding: LimitTarget::Total
+            }
+        );
+        let budgets = engine.budgets_for(TIKTOK, &[SOCIAL], MONDAY, &usage);
+        assert_eq!(budgets.len(), 1, "only the total applies");
+    }
+
+    #[test]
     fn budgets_are_reported_tightest_first() {
         let engine = LimitEngine::with_default_warnings(vec![
-            Limit::new(1, LimitTarget::Category(SOCIAL), 60),
-            Limit::new(2, LimitTarget::Category(SHORTFORM), 15),
+            following(1, SOCIAL, 60),
+            following(2, SHORTFORM, 15),
             Limit::new(3, LimitTarget::Total, 300),
         ]);
         let budgets =
             engine.budgets_for(TIKTOK, &[SOCIAL, SHORTFORM], MONDAY, &FakeUsage::default());
 
         assert_eq!(budgets.len(), 3);
-        assert_eq!(budgets[0].target, LimitTarget::Category(SHORTFORM));
+        assert_eq!(budgets[0].target, LimitTarget::Group(SHORTFORM));
         assert_eq!(budgets[2].target, LimitTarget::Total);
     }
 }

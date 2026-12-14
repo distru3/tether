@@ -15,7 +15,7 @@
 
 use chrono::{DateTime, Utc};
 use rusqlite::params;
-use st_core::limits::{Limit, LimitTarget};
+use st_core::limits::{Limit, LimitTarget, Members};
 
 use super::{row_to_target, target_to_row, Db, Result, StorageError};
 
@@ -31,7 +31,7 @@ type PendingRow = (
     Option<i64>,
 );
 
-/// A limit plus its human-readable label, for the editor UI.
+/// A limit as the editor UI shows it, with its group's name and members.
 pub struct LimitRow {
     pub id: i64,
     pub target: Option<LimitTarget>,
@@ -39,7 +39,9 @@ pub struct LimitRow {
     /// Normalised through the single weekday codec; authoritative.
     pub weekday_minutes: [Option<u32>; 7],
     pub enabled: bool,
-    pub label: String,
+    /// The budget's own name; `None` means it is named from what it holds.
+    pub name: Option<String>,
+    pub members: Members,
 }
 
 pub struct PendingLimitRow {
@@ -57,6 +59,7 @@ impl LimitRow {
         Some(Limit {
             id: self.id,
             target: self.target?,
+            members: self.members.clone(),
             default_minutes: self.default_minutes.max(0) as u32,
             weekday_minutes: self.weekday_minutes,
             enabled: self.enabled,
@@ -104,7 +107,10 @@ fn target_scope_sql(target_type: &str, target_id: Option<i64>) -> String {
 }
 
 impl Db {
+    /// Every limit with its group's members. A group limit whose group is
+    /// missing holds nobody, so it is skipped with a warning.
     pub fn load_limits(&self) -> Result<Vec<Limit>> {
+        let mut groups = self.load_groups()?;
         let mut stmt = self.conn.prepare(
             "SELECT id, target_type, target_id, default_minutes, weekday_minutes, enabled
              FROM limits",
@@ -127,9 +133,20 @@ impl Db {
                 tracing::warn!(target_type, "skipping limit with unknown target type");
                 continue;
             };
+            let members = match target {
+                LimitTarget::Total => Members::default(),
+                LimitTarget::Group(group) => match groups.remove(&group) {
+                    Some(g) => g.members,
+                    None => {
+                        tracing::warn!(id, group, "skipping limit whose group is missing");
+                        continue;
+                    }
+                },
+            };
             out.push(Limit {
                 id,
                 target,
+                members,
                 default_minutes: default_minutes.max(0) as u32,
                 weekday_minutes: weekday_minutes_from_json(
                     "limits.weekday_minutes",
@@ -186,6 +203,7 @@ impl Db {
     pub fn delete_limit(&self, id: i64) -> Result<()> {
         self.conn
             .execute("DELETE FROM limits WHERE id = ?1", params![id])?;
+        self.delete_unused_groups()?;
         Ok(())
     }
 
@@ -198,6 +216,7 @@ impl Db {
             target_scope_sql(target_type, target_id)
         );
         self.conn.execute(&sql, [])?;
+        self.delete_unused_groups()?;
         Ok(())
     }
 
@@ -342,19 +361,16 @@ impl Db {
             tx.execute("DELETE FROM pending_limits WHERE id = ?1", params![id])?;
         }
         tx.commit()?;
+        self.delete_unused_groups()?;
         Ok(())
     }
 
-    /// Dashboard-shaped limits with human-readable labels, for the editor.
+    /// Limits for the editor, with each budget's name and members.
     pub fn list_limit_rows(&self) -> Result<Vec<LimitRow>> {
+        let groups = self.load_groups()?;
         let mut stmt = self.conn.prepare(
-            "SELECT l.id, l.target_type, l.target_id, l.default_minutes,
-                    l.weekday_minutes, l.enabled,
-                    COALESCE(a.display_name, c.name, 'Total')
-             FROM limits l
-             LEFT JOIN apps a ON a.id = l.target_id AND l.target_type = 'app'
-             LEFT JOIN categories c ON c.id = l.target_id AND l.target_type = 'category'
-             ORDER BY l.id",
+            "SELECT id, target_type, target_id, default_minutes, weekday_minutes, enabled
+             FROM limits ORDER BY id",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
@@ -364,13 +380,12 @@ impl Db {
                 row.get::<_, i64>(3)?,
                 row.get::<_, String>(4)?,
                 row.get::<_, i64>(5)? != 0,
-                row.get::<_, String>(6)?,
             ))
         })?;
 
         let mut out = Vec::new();
         for row in rows {
-            let (id, target_type, target_id, default_minutes, weekday_json, enabled, label) = row?;
+            let (id, target_type, target_id, default_minutes, weekday_json, enabled) = row?;
             let Some(target) = row_to_target(&target_type, target_id) else {
                 tracing::warn!(id, target_type, "skipping limit with unknown target type");
                 continue;
@@ -379,13 +394,18 @@ impl Db {
             // enforcement loop sees.
             let weekday_minutes =
                 weekday_minutes_from_json("limits.weekday_minutes", &weekday_json)?;
+            let group = match target {
+                LimitTarget::Group(g) => groups.get(&g),
+                LimitTarget::Total => None,
+            };
             out.push(LimitRow {
                 id,
                 target: Some(target),
                 default_minutes,
                 weekday_minutes,
                 enabled,
-                label,
+                name: group.and_then(|g| g.name.clone()),
+                members: group.map(|g| g.members.clone()).unwrap_or_default(),
             });
         }
         Ok(out)
@@ -468,12 +488,22 @@ mod tests {
     use super::*;
     use crate::testutil::{interval, now, ACCT};
 
+    /// A budget following one category, as a category limit used to be.
+    fn following(db: &mut Db, slug: &str) -> LimitTarget {
+        let category = db.category_id(slug).expect("category");
+        let members = Members {
+            categories: vec![category],
+            ..Members::default()
+        };
+        LimitTarget::Group(db.create_group(None, &members, now()).expect("group"))
+    }
+
     #[test]
     fn limits_round_trip_including_weekday_overrides() {
-        let db = Db::open_in_memory().expect("open");
-        let social = db.category_id("social-media").expect("social");
+        let mut db = Db::open_in_memory().expect("open");
+        let social = following(&mut db, "social-media");
 
-        let mut limit = Limit::new(0, LimitTarget::Category(social), 30);
+        let mut limit = Limit::new(0, social, 30);
         limit.weekday_minutes[6] = Some(120);
         db.upsert_limit(&limit, now()).expect("insert");
 
@@ -489,23 +519,24 @@ mod tests {
     /// upsert must replace per target across all three kinds.
     #[test]
     fn upserting_any_target_twice_stays_one_row() {
-        let db = Db::open_in_memory().expect("open");
-        let games = db.category_id("games").expect("games");
+        let mut db = Db::open_in_memory().expect("open");
+        let games = following(&mut db, "games");
+        let app = following(&mut db, "music-audio");
 
         db.upsert_limit(&Limit::new(0, LimitTarget::Total, 60), now())
             .expect("total v1");
         db.upsert_limit(&Limit::new(0, LimitTarget::Total, 45), now())
             .expect("total v2 (was duplicating)");
 
-        db.upsert_limit(&Limit::new(0, LimitTarget::App(7), 30), now())
-            .expect("app v1");
-        db.upsert_limit(&Limit::new(0, LimitTarget::App(7), 20), now())
-            .expect("app v2");
+        db.upsert_limit(&Limit::new(0, app, 30), now())
+            .expect("group v1");
+        db.upsert_limit(&Limit::new(0, app, 20), now())
+            .expect("group v2");
 
-        db.upsert_limit(&Limit::new(0, LimitTarget::Category(games), 90), now())
-            .expect("category v1");
-        db.upsert_limit(&Limit::new(0, LimitTarget::Category(games), 80), now())
-            .expect("category v2");
+        db.upsert_limit(&Limit::new(0, games, 90), now())
+            .expect("other group v1");
+        db.upsert_limit(&Limit::new(0, games, 80), now())
+            .expect("other group v2");
 
         let loaded = db.load_limits().expect("load");
         assert_eq!(loaded.len(), 3, "one row per target, not one per save");
@@ -545,6 +576,18 @@ mod tests {
     }
 
     #[test]
+    fn deleting_a_budget_removes_its_group() {
+        let mut db = Db::open_in_memory().expect("open");
+        let target = following(&mut db, "games");
+        db.upsert_limit(&Limit::new(0, target, 60), now())
+            .expect("limit");
+        let id = db.load_limits().expect("load")[0].id;
+        assert_eq!(db.load_limits().unwrap()[0].members.categories.len(), 1);
+        db.delete_limit(id).expect("delete");
+        assert!(db.load_groups().expect("groups").is_empty());
+    }
+
+    #[test]
     fn engine_blocks_using_a_real_snapshot() {
         let mut db = Db::open_in_memory().expect("open");
         let day = DayKey(20260820);
@@ -564,7 +607,8 @@ mod tests {
             .expect("classify");
         db.record_interval(&interval(app, 20 * 60, day))
             .expect("usage");
-        db.upsert_limit(&Limit::new(0, LimitTarget::Category(shortform), 15), now())
+        let budget = following(&mut db, "short-form-video");
+        db.upsert_limit(&Limit::new(0, budget, 15), now())
             .expect("limit");
 
         let engine = LimitEngine::with_default_warnings(db.load_limits().expect("limits"));
@@ -579,8 +623,7 @@ mod tests {
     #[test]
     fn pending_loosening_stays_out_of_limits_until_it_promotes() {
         let mut db = Db::open_in_memory().expect("open");
-        let social = db.category_id("social-media").expect("social");
-        let target = LimitTarget::Category(social);
+        let target = following(&mut db, "social-media");
         let t0 = now();
         db.upsert_limit(&Limit::new(1, target, 30), t0)
             .expect("initial");
@@ -636,9 +679,9 @@ mod tests {
     /// default). This pins down the ONE weekday codec all readers share.
     #[test]
     fn load_limits_warns_and_normalises_a_short_weekday_array() {
-        let db = Db::open_in_memory().expect("open");
-        let social = db.category_id("social-media").expect("social");
-        let limit = Limit::new(1, LimitTarget::Category(social), 45);
+        let mut db = Db::open_in_memory().expect("open");
+        let social = following(&mut db, "social-media");
+        let limit = Limit::new(1, social, 45);
         db.upsert_limit(&limit, now()).expect("insert");
         let id = db.load_limits().expect("load")[0].id;
 

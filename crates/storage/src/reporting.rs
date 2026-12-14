@@ -27,7 +27,10 @@ use crate::taxonomy::kind_to_str;
 /// One day's usage, ready to feed the limits engine.
 pub struct DaySnapshot {
     pub day: DayKey,
+    /// Seconds per budget group and for the total.
     pub used: HashMap<LimitTarget, i64>,
+    /// Seconds per app.
+    pub apps: HashMap<i64, i64>,
     pub timer_expires_utc: HashMap<LimitTarget, DateTime<Utc>>,
 }
 
@@ -82,6 +85,13 @@ pub struct WeeklySummary {
     pub previous_week_total: i64,
 }
 
+impl DaySnapshot {
+    /// Seconds one app was used this day.
+    pub fn app_seconds(&self, app: i64) -> i64 {
+        self.apps.get(&app).copied().unwrap_or(0)
+    }
+}
+
 impl UsageSnapshot for DaySnapshot {
     fn seconds_used(&self, target: &LimitTarget) -> i64 {
         self.used.get(target).copied().unwrap_or(0)
@@ -96,6 +106,7 @@ impl Db {
     /// Everything the limits engine needs for one day, in three queries.
     pub fn day_snapshot(&self, account: AccountId, day: DayKey) -> Result<DaySnapshot> {
         let mut used: HashMap<LimitTarget, i64> = HashMap::new();
+        let mut apps: HashMap<i64, i64> = HashMap::new();
 
         // Per app.
         let mut stmt = self.conn.prepare(
@@ -106,23 +117,33 @@ impl Db {
             Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
         })? {
             let (app_id, secs) = row?;
-            used.insert(LimitTarget::App(app_id), secs);
+            apps.insert(app_id, secs);
         }
 
-        // Per category, through the primary-plus-tags view so that a tagged app
-        // counts toward every category that limits it.
+        // Per budget group, through membership as it is now (docs/adr/0008):
+        // apps added by hand, plus apps in a followed category (primary or
+        // tag) unless left out. Each app counts once per group.
         let mut stmt = self.conn.prepare(
-            "SELECT ac.category_id, COALESCE(SUM(ud.seconds), 0)
-             FROM usage_daily ud
-             JOIN app_categories ac ON ac.app_id = ud.subject_id
-             WHERE ud.subject_type = 'app' AND ud.day_key = ?1 AND ud.account_id = ?2
-             GROUP BY ac.category_id",
+            "SELECT g.id, COALESCE(SUM(ud.seconds), 0)
+             FROM app_groups g
+             JOIN usage_daily ud
+               ON ud.subject_type = 'app' AND ud.day_key = ?1 AND ud.account_id = ?2
+             WHERE EXISTS (SELECT 1 FROM group_apps ga
+                           WHERE ga.group_id = g.id AND ga.app_id = ud.subject_id
+                             AND ga.included = 1)
+                OR (EXISTS (SELECT 1 FROM app_categories ac
+                            JOIN group_categories gc ON gc.category_id = ac.category_id
+                            WHERE gc.group_id = g.id AND ac.app_id = ud.subject_id)
+                    AND NOT EXISTS (SELECT 1 FROM group_apps ga
+                                    WHERE ga.group_id = g.id AND ga.app_id = ud.subject_id
+                                      AND ga.included = 0))
+             GROUP BY g.id",
         )?;
         for row in stmt.query_map(params![day.0, account.0], |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
         })? {
-            let (category_id, secs) = row?;
-            used.insert(LimitTarget::Category(category_id), secs);
+            let (group, secs) = row?;
+            used.insert(LimitTarget::Group(group), secs);
         }
 
         // Total, excluding never-blockable apps so that time in a terminal does
@@ -169,6 +190,7 @@ impl Db {
         Ok(DaySnapshot {
             day,
             used,
+            apps,
             timer_expires_utc,
         })
     }

@@ -536,6 +536,34 @@ fn handle_from(ctx: &Ctx, caller: Caller, request: Request) -> Response {
             },
             now,
         ),
+        Request::CreateBudget {
+            name,
+            members,
+            default_minutes,
+            weekday_minutes,
+            ..
+        } => create_budget(
+            ctx,
+            BudgetSpec {
+                name,
+                members,
+                default_minutes,
+                weekday_minutes,
+            },
+            now,
+        ),
+        Request::SetBudgetApps {
+            group_id,
+            name,
+            members,
+            ..
+        } => set_budget_apps(ctx, group_id, name, members, now),
+        Request::ExtendApp {
+            app_id,
+            seconds,
+            account_id,
+            ..
+        } => extend_app(ctx, caller.subject(account_id), app_id, seconds, now),
         Request::DeleteLimit { target, .. } => delete_limit(ctx, target, now),
         Request::CancelPendingLimit { target, .. } => cancel_pending_limit(ctx, target),
         Request::GrantOverride {

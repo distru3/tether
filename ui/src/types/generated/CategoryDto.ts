@@ -4,4 +4,9 @@ export type CategoryDto = { id: number, slug: string, name: string,
 /**
  * `limitable` | `block_only` | `never_block`.
  */
-kind: string, color: string, builtin: boolean, };
+kind: string, color: string, builtin: boolean, 
+/**
+ * One of the eight groups a person picks from (`st_core::category::Group`
+ * slugs: games, social, video, music, chat, work, browse, other).
+ */
+group: string, };

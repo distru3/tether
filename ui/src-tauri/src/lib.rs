@@ -222,6 +222,21 @@ fn remove_pin(credential: String) -> CmdResult<()> {
     }
 }
 
+/// The wire format is a fixed Monday-first 7-slot array. The host stays
+/// dumb: exactly seven elements or the request is refused before any IPC
+/// traffic — no padding, no truncation.
+fn seven_days(weekday_minutes: Vec<Option<u32>>) -> CmdResult<[Option<u32>; 7]> {
+    weekday_minutes
+        .try_into()
+        .map_err(|received: Vec<Option<u32>>| CommandError {
+            code: "bad_request".into(),
+            message: format!(
+                "weekday_minutes must be a 7-element array, got {}",
+                received.len()
+            ),
+        })
+}
+
 #[tauri::command]
 fn set_limit(
     target: st_ipc::LimitTargetDto,
@@ -230,26 +245,55 @@ fn set_limit(
     enabled: bool,
     pin: String,
 ) -> CmdResult<String> {
-    // The wire format is a fixed Monday-first 7-slot array. The host stays
-    // dumb: exactly seven elements or the request is refused before any IPC
-    // traffic — no padding, no truncation.
-    let weekday_minutes: [Option<u32>; 7] = match weekday_minutes.try_into() {
-        Ok(array) => array,
-        Err(received) => {
-            return Err(CommandError {
-                code: "bad_request".into(),
-                message: format!(
-                    "weekday_minutes must be a 7-element array, got {}",
-                    received.len()
-                ),
-            });
-        }
-    };
+    let weekday_minutes = seven_days(weekday_minutes)?;
     match ipc_client::request(st_ipc::Request::SetLimit {
         target,
         default_minutes,
         weekday_minutes,
         enabled,
+        pin,
+    }) {
+        Ok(Response::Accepted { effective_utc, .. }) => Ok(effective_utc),
+        Ok(Response::Error { code, message }) => Err(error_from(code, message)),
+        Ok(_) => Err(CommandError::unexpected()),
+        Err(e) => Err(CommandError::unreachable(e)),
+    }
+}
+
+#[tauri::command]
+fn create_budget(
+    name: Option<String>,
+    members: st_ipc::BudgetMembersDto,
+    default_minutes: u32,
+    weekday_minutes: Vec<Option<u32>>,
+    pin: String,
+) -> CmdResult<String> {
+    let weekday_minutes = seven_days(weekday_minutes)?;
+    match ipc_client::request(st_ipc::Request::CreateBudget {
+        name,
+        members,
+        default_minutes,
+        weekday_minutes,
+        pin,
+    }) {
+        Ok(Response::Accepted { effective_utc, .. }) => Ok(effective_utc),
+        Ok(Response::Error { code, message }) => Err(error_from(code, message)),
+        Ok(_) => Err(CommandError::unexpected()),
+        Err(e) => Err(CommandError::unreachable(e)),
+    }
+}
+
+#[tauri::command]
+fn set_budget_apps(
+    group_id: i64,
+    name: Option<String>,
+    members: st_ipc::BudgetMembersDto,
+    pin: String,
+) -> CmdResult<String> {
+    match ipc_client::request(st_ipc::Request::SetBudgetApps {
+        group_id,
+        name,
+        members,
         pin,
     }) {
         Ok(Response::Accepted { effective_utc, .. }) => Ok(effective_utc),
@@ -273,6 +317,21 @@ fn cancel_pending_limit(target: st_ipc::LimitTargetDto, pin: String) -> CmdResul
 fn delete_limit(target: st_ipc::LimitTargetDto, pin: String) -> CmdResult<String> {
     match ipc_client::request(st_ipc::Request::DeleteLimit { target, pin }) {
         Ok(Response::Accepted { effective_utc, .. }) => Ok(effective_utc),
+        Ok(Response::Error { code, message }) => Err(error_from(code, message)),
+        Ok(_) => Err(CommandError::unexpected()),
+        Err(e) => Err(CommandError::unreachable(e)),
+    }
+}
+
+#[tauri::command]
+fn extend_app(app_id: i64, seconds: i64, pin: String, account_id: Option<i64>) -> CmdResult<()> {
+    match ipc_client::request(st_ipc::Request::ExtendApp {
+        app_id,
+        seconds,
+        pin,
+        account_id,
+    }) {
+        Ok(Response::Accepted { .. }) => Ok(()),
         Ok(Response::Error { code, message }) => Err(error_from(code, message)),
         Ok(_) => Err(CommandError::unexpected()),
         Err(e) => Err(CommandError::unreachable(e)),
@@ -633,9 +692,12 @@ pub fn run() {
             verify_pin,
             set_setting,
             set_limit,
+            create_budget,
+            set_budget_apps,
             cancel_pending_limit,
             delete_limit,
             grant_override,
+            extend_app,
             categorize,
             list_manual_blocks,
             add_manual_block,

@@ -133,6 +133,25 @@ pub enum Request {
         enabled: bool,
         pin: String,
     },
+    /// A new budget for a group of apps. Adding a budget only tightens, so
+    /// it applies at once.
+    CreateBudget {
+        name: Option<String>,
+        members: BudgetMembersDto,
+        default_minutes: u32,
+        weekday_minutes: [Option<u32>; 7],
+        pin: String,
+    },
+    /// Change which apps a budget holds, and its name. Applies at once and
+    /// needs the PIN when one is set, whether it adds or leaves out an app
+    /// (docs/adr/0008).
+    SetBudgetApps {
+        #[ts(as = "i32")]
+        group_id: i64,
+        name: Option<String>,
+        members: BudgetMembersDto,
+        pin: String,
+    },
     /// Remove a limit. Loosening, so always subject to the cooldown.
     DeleteLimit {
         target: LimitTargetDto,
@@ -146,6 +165,19 @@ pub enum Request {
     /// "+15 minutes", PIN gated, refused outright in strict mode.
     GrantOverride {
         target: LimitTargetDto,
+        #[ts(as = "i32")]
+        seconds: i64,
+        pin: String,
+        /// The account the extra time is for; `None` is the caller's own.
+        #[serde(default)]
+        #[ts(as = "Option<i32>")]
+        account_id: Option<i64>,
+    },
+    /// "+15 minutes" for one app: extra time on every budget that is
+    /// blocking it right now. Same safeguards as `GrantOverride`.
+    ExtendApp {
+        #[ts(as = "i32")]
+        app_id: i64,
         #[ts(as = "i32")]
         seconds: i64,
         pin: String,
@@ -520,15 +552,39 @@ pub struct ObservationDto {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LimitTargetDto {
-    App {
-        #[ts(as = "i32")]
-        id: i64,
-    },
-    Category {
+    /// A budget's group of apps (docs/adr/0008-budgets-as-app-groups.md).
+    Group {
         #[ts(as = "i32")]
         id: i64,
     },
     Total,
+}
+
+/// The apps a budget holds: those in the categories it follows, plus apps
+/// added by hand, minus apps left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct BudgetMembersDto {
+    #[ts(as = "Vec<i32>")]
+    pub categories: Vec<i64>,
+    #[ts(as = "Vec<i32>")]
+    pub added: Vec<i64>,
+    #[ts(as = "Vec<i32>")]
+    pub left_out: Vec<i64>,
+}
+
+/// Today's use of one enabled budget, so the UI shows exactly what the
+/// engine enforces.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct BudgetUseDto {
+    pub target: LimitTargetDto,
+    /// Seconds counted against it today.
+    #[ts(as = "i32")]
+    pub used_seconds: i64,
+    /// Today's allowance (the weekday's minutes), in seconds.
+    #[ts(as = "i32")]
+    pub allowed_seconds: i64,
+    /// When extra time granted today runs out, if it has not yet.
+    pub timer_expires_utc: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -542,6 +598,8 @@ pub struct DaySummaryDto {
     /// Per-primary-category usage. Sums to `total_seconds`; tags are excluded
     /// here precisely so the chart cannot exceed 100%.
     pub categories: Vec<UsageRowDto>,
+    /// Today's use of every enabled budget.
+    pub budgets: Vec<BudgetUseDto>,
     /// Chronological usage intervals for the true timeline.
     pub intervals: Vec<IntervalDto>,
 }
@@ -567,11 +625,7 @@ pub struct UsageRowDto {
     #[ts(as = "i32")]
     pub seconds: i64,
     pub color: Option<String>,
-    /// Present when a limit applies, for the progress ring.
-    #[ts(as = "Option<i32>")]
-    pub limit_seconds: Option<i64>,
     pub blocked: bool,
-    pub timer_expires_utc: Option<String>,
 }
 
 /// Seven-day trend for the dashboard: one grand total per day plus the
@@ -693,6 +747,9 @@ pub struct CategoryDto {
     pub kind: String,
     pub color: String,
     pub builtin: bool,
+    /// One of the eight groups a person picks from (`st_core::category::Group`
+    /// slugs: games, social, video, music, chat, work, browse, other).
+    pub group: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -700,6 +757,10 @@ pub struct LimitDto {
     #[ts(as = "i32")]
     pub id: i64,
     pub target: LimitTargetDto,
+    /// The budget's own name; `None` means name it from what it holds.
+    pub name: Option<String>,
+    /// Empty for the total budget.
+    pub members: BudgetMembersDto,
     pub default_minutes: u32,
     pub weekday_minutes: [Option<u32>; 7],
     pub enabled: bool,

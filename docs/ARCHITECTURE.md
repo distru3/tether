@@ -117,15 +117,20 @@ blocked.
 
 ## 4. Limits and blocking
 
-- **Limits** target an app, a category or total screen time, with a daily
-  minute value and optional per-weekday values.
+- **Limits** are budgets (ADR 0008) or total screen time, with a daily
+  minute value and optional per-weekday values. A budget limits a group of
+  apps (`app_groups`, migration 0008): every app in the categories it
+  follows (primary or tag), plus apps added by hand (`group_apps.included
+  = 1`), minus apps left out (`included = 0`). `st_core::limits::Members`
+  decides membership; the day snapshot sums each group's usage live, so a
+  change to a budget's apps applies to today's time too.
 - **The enforcer** (`crates/agent/src/enforcer.rs`) runs every second on
   each account's focused app (focus reports older than 30 s are ignored): it
   lifts expired blocks, clears all blocks on a day change it observed itself,
   then asks the limits engine about every watched account, against that
   account's own usage. An unwatched account is never blocked. Order of checks: a downtime schedule in force
-  (unless the app is always allowed), the app's budget, its categories, total
-  screen time. Overlapping limits: the most restrictive wins.
+  (unless the app is always allowed), then every budget that holds the app
+  and total screen time. Overlapping limits: the most restrictive wins.
 - **A block** is a `block_state` row with an expiry (end of the local day, or
   the schedule's end). Restarting the agent never lifts it.
 - **The block screen** is what enforces it. The session polls `BlockedApps`;
@@ -195,6 +200,7 @@ shipped migration, add a new one.
 | 0005 | `block_reasons` (answers on the block screen) |
 | 0006 | `accounts`; `account_id` on usage, blocks, overrides and block reasons |
 | 0007 | `apps.classified_by`, `apps.classifier_version` (how and with which app list an app was sorted) |
+| 0008 | Budgets are groups of apps: `app_groups`, `group_categories`, `group_apps`; `limits`, `pending_limits` and `overrides` target `group` or `total` (app and category limits converted to groups limiting the same apps) |
 
 The audit log records PIN set/removed, rejected credentials, overrides,
 backward clock jumps and accounts being watched or unwatched.

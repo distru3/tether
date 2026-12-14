@@ -94,7 +94,7 @@ impl Db {
 mod tests {
     use chrono::{DateTime, Utc};
     use st_core::daykey::DayKey;
-    use st_core::limits::{LimitTarget, UsageSnapshot};
+    use st_core::limits::{LimitTarget, Members, UsageSnapshot};
     use st_core::model::{AppKey, SubjectRef, UsageInterval};
 
     use super::*;
@@ -135,11 +135,30 @@ mod tests {
         db.record_interval(&interval_at(tiktok, 300, day, now()))
             .expect("i2");
 
+        let group = |db: &mut Db, categories: Vec<i64>, added: Vec<i64>, left_out: Vec<i64>| {
+            let members = Members {
+                categories,
+                added,
+                left_out,
+            };
+            LimitTarget::Group(db.create_group(None, &members, now()).expect("group"))
+        };
+        let social_budget = group(&mut db, vec![social], vec![], vec![]);
+        let tag_budget = group(&mut db, vec![shortform], vec![], vec![]);
+        let both = group(&mut db, vec![social, shortform], vec![], vec![]);
+        let without = group(&mut db, vec![social], vec![], vec![tiktok]);
+        let by_hand = group(&mut db, vec![], vec![tiktok], vec![]);
+
         let snap = db.day_snapshot(ACCT, day).expect("snapshot");
-        assert_eq!(snap.seconds_used(&LimitTarget::App(tiktok)), 900);
-        // Counts against both categories it belongs to.
-        assert_eq!(snap.seconds_used(&LimitTarget::Category(social)), 900);
-        assert_eq!(snap.seconds_used(&LimitTarget::Category(shortform)), 900);
+        assert_eq!(snap.app_seconds(tiktok), 900);
+        // Counts toward a budget by its primary category or a tag...
+        assert_eq!(snap.seconds_used(&social_budget), 900);
+        assert_eq!(snap.seconds_used(&tag_budget), 900);
+        // ...once, even when it matches two followed categories...
+        assert_eq!(snap.seconds_used(&both), 900);
+        // ...not when left out, and when added by hand.
+        assert_eq!(snap.seconds_used(&without), 0);
+        assert_eq!(snap.seconds_used(&by_hand), 900);
         assert_eq!(snap.seconds_used(&LimitTarget::Total), 900);
     }
 
@@ -165,7 +184,7 @@ mod tests {
             .expect("i1");
 
         let snap = db.day_snapshot(ACCT, day).expect("snapshot");
-        assert_eq!(snap.seconds_used(&LimitTarget::App(term)), 3600);
+        assert_eq!(snap.app_seconds(term), 3600);
         assert_eq!(snap.seconds_used(&LimitTarget::Total), 0);
     }
 
@@ -187,16 +206,10 @@ mod tests {
             now() + chrono::Duration::minutes(5),
         ))
         .expect("i2");
-        let before = db
-            .day_snapshot(ACCT, day)
-            .expect("snap")
-            .seconds_used(&LimitTarget::App(app));
+        let before = db.day_snapshot(ACCT, day).expect("snap").app_seconds(app);
 
         db.rollup_day(day).expect("rebuild");
-        let after = db
-            .day_snapshot(ACCT, day)
-            .expect("snap")
-            .seconds_used(&LimitTarget::App(app));
+        let after = db.day_snapshot(ACCT, day).expect("snap").app_seconds(app);
 
         assert_eq!(before, 360);
         assert_eq!(after, before);

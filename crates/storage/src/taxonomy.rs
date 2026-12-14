@@ -650,11 +650,7 @@ mod tests {
                 assert_eq!(subject_from_row(st, sid), Some(subject));
             }
         }
-        for target in [
-            LimitTarget::App(3),
-            LimitTarget::Category(4),
-            LimitTarget::Total,
-        ] {
+        for target in [LimitTarget::Group(3), LimitTarget::Total] {
             let (tt, tid) = target_to_row(&target);
             assert_eq!(row_to_target(tt, tid), Some(target));
         }

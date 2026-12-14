@@ -11,6 +11,8 @@ use crate::daykey::DayKey;
 pub type AppId = i64;
 pub type SiteId = i64;
 pub type CategoryId = i64;
+/// A budget's group of apps (docs/adr/0008-budgets-as-app-groups.md).
+pub type GroupId = i64;
 
 /// Stable identity for an application across restarts and updates.
 ///
