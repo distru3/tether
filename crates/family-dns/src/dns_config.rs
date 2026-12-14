@@ -292,11 +292,7 @@ fn check_registry_dns_dhcp(adapter_guid: &str) -> Option<bool> {
                 }
             });
 
-        if is_all_private {
-            return Some(true);
-        }
-
-        Some(false)
+        Some(is_all_private)
     }
 }
 
