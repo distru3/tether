@@ -4,13 +4,14 @@
 //! audio session is active (see `Win32IdleMonitor`), so watching a film is not
 //! scored as idle.
 //!
+//! Store apps whose window belongs to `ApplicationFrameHost.exe` are keyed by
+//! the hosted app's Application User Model ID ([`AppKey::WindowsAumid`]):
+//! the host's child window owned by another process is the app itself.
+//!
 //! # Known gaps
 //!
-//! * **Packaged (UWP/Store) apps.** Their foreground window belongs to
-//!   `ApplicationFrameHost.exe`, so every Store app currently reports as that
-//!   single host process. Fixing it means enumerating child windows to find the
-//!   one whose owning process differs from the host, then reading its
-//!   Application User Model ID. Until then, Store apps are lumped together.
+//! * **A Store app that is starting or suspended** has no hosted child window
+//!   yet, so for that moment it reports as `ApplicationFrameHost.exe`.
 //! * **Session lock.** Detected only indirectly here (the foreground window
 //!   becomes `LogonUI.exe` or nothing). The real fix is subscribing to
 //!   `WTSRegisterSessionNotification` in the session helper and pushing an
@@ -26,14 +27,14 @@ use st_core::platform::{
 };
 
 use windows::core::PWSTR;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
+use windows::Win32::Foundation::{CloseHandle, BOOL, HANDLE, HWND, LPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+    EnumChildWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
 };
 
 use crate::version::version_strings;
@@ -116,8 +117,15 @@ impl WindowTracker for Win32WindowTracker {
                 return Ok(None);
             }
 
-            let path = process_image_path(pid)?;
-            let key = AppKey::windows_exe(&path);
+            let mut path = process_image_path(pid)?;
+            let mut key = AppKey::windows_exe(&path);
+            if key.basename() == FRAME_HOST {
+                if let Some((app_pid, app_path, aumid)) = hosted_app(hwnd, pid) {
+                    pid = app_pid;
+                    path = app_path;
+                    key = AppKey::WindowsAumid(aumid);
+                }
+            }
 
             if SHELL_PROCESSES.contains(&key.basename()) {
                 return Ok(None);
@@ -173,6 +181,44 @@ unsafe fn process_image_path(pid: u32) -> PlatformResult<String> {
 
     buf.truncate(len as usize);
     Ok(String::from_utf16_lossy(&buf))
+}
+
+/// The process that draws every Store (UWP) app's window frame.
+const FRAME_HOST: &str = "applicationframehost.exe";
+
+/// The Store app inside an `ApplicationFrameHost` window: the child window
+/// owned by a process other than the host. Returns its pid, image path and
+/// Application User Model ID.
+unsafe fn hosted_app(frame: HWND, host_pid: u32) -> Option<(u32, String, String)> {
+    struct Search {
+        host_pid: u32,
+        found: u32,
+    }
+    unsafe extern "system" fn visit(child: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: lparam is the `Search` below, alive for the whole
+        // EnumChildWindows call.
+        let search = &mut *(lparam.0 as *mut Search);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(child, Some(&mut pid));
+        if pid != 0 && pid != search.host_pid {
+            search.found = pid;
+            return BOOL(0); // stop
+        }
+        BOOL(1)
+    }
+    let mut search = Search { host_pid, found: 0 };
+    let _ = EnumChildWindows(
+        frame,
+        Some(visit),
+        LPARAM(&mut search as *mut Search as isize),
+    );
+    if search.found == 0 {
+        return None;
+    }
+    let handle = st_win32::open_process_query(search.found).ok()?;
+    let aumid = st_win32::app_user_model_id(&handle)?;
+    let path = st_win32::image_path_from_handle(&handle).ok()?;
+    Some((search.found, path, aumid))
 }
 
 unsafe fn window_title(hwnd: HWND) -> Option<String> {

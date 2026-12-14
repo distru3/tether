@@ -17,8 +17,11 @@ use std::path::Path;
 
 use std::os::windows::ffi::OsStrExt;
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
+use windows::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE,
+};
 use windows::Win32::Storage::FileSystem::{GetLongPathNameW, GetShortPathNameW};
+use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Threading::{
     CreateMutexW, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION,
@@ -265,6 +268,23 @@ pub fn open_process_query(pid: u32) -> windows::core::Result<OwnedProcessHandle>
 /// which yields the drive-letter path users recognise, not an NT-device path.
 pub fn image_path_from_handle(handle: &OwnedProcessHandle) -> windows::core::Result<String> {
     image_path_raw(handle.as_raw())
+}
+
+/// Application User Model ID of a packaged (Store/MSIX) process, e.g.
+/// `5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App`; `None` for a classic one.
+pub fn app_user_model_id(handle: &OwnedProcessHandle) -> Option<String> {
+    // APPLICATION_USER_MODEL_ID_MAX_LENGTH is 130 characters.
+    let mut buf = [0u16; 256];
+    let mut len = buf.len() as u32;
+    // SAFETY: buf outlives the call and len is its length in u16s; the API
+    // writes at most len units, NUL included.
+    let status =
+        unsafe { GetApplicationUserModelId(handle.as_raw(), &mut len, PWSTR(buf.as_mut_ptr())) };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+    let id = wide_to_string(&buf);
+    (!id.is_empty()).then_some(id)
 }
 
 /// Full image path of the process `pid`, opening and closing its own handle.

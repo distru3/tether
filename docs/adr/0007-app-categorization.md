@@ -1,8 +1,8 @@
 # ADR 0007: Better app categorization
 
 Date: 2026-10-15, decided 2026-12-14
-Status: Accepted. Parts 2 and 3 are built, and part 1's version info;
-Store apps, generic hosts and helper folding are next, then part 4
+Status: Accepted. Parts 2 and 3 are built, and part 1's version info and
+Store apps; generic hosts and helper folding are next, then part 4
 together with budgets as app groups.
 
 ## Context
@@ -62,12 +62,15 @@ Four parts, in this order. Each is shippable alone. The owner decided:
   executable the first time a run sees it in front, and sends them once with
   the existing `RegisterDiscoveredApps`. The display name becomes "Visual
   Studio Code", not "Code", and every app gets a publisher.
-- **Store apps**: for a foreground `ApplicationFrameHost` window, find the
-  child window owned by another process and read its Application User
-  Model ID (`GetApplicationUserModelId`). New key kind
-  `AppKey::Packaged(<package family name>)`, with the display name from
-  the package manifest. Netflix, TikTok, WhatsApp, Spotify and the rest
-  stop being one app.
+- **Store apps** (built): for a foreground `ApplicationFrameHost` window,
+  find the child window owned by another process and read its Application
+  User Model ID (`GetApplicationUserModelId`), keyed with the existing
+  `AppKey::WindowsAumid`; the name and publisher come from the hosted
+  executable's version info. Netflix, TikTok, WhatsApp, Spotify and the
+  rest stop being one app, and Close on the block screen finds a Store
+  app's processes by the same ID. A packaged app with a window of its own
+  (Windows Terminal, the new Notepad) keeps its executable key, so existing
+  limits on it keep working.
 - **Generic hosts**: for `javaw.exe` and `python*.exe`, read the command
   line (same user) and key on the main jar or script: Minecraft becomes
   `javaw:…\.minecraft\…`, and other Java apps get their own key. Electron

@@ -9,7 +9,7 @@ use std::mem::size_of;
 
 use st_core::model::AppKey;
 use st_core::platform::{PlatformError, PlatformResult, ProcessController};
-use st_win32::{image_path_from_handle, open_process_query, wide_to_string};
+use st_win32::{app_user_model_id, image_path_from_handle, open_process_query, wide_to_string};
 
 use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -26,6 +26,50 @@ impl Win32ProcessController {
     }
 }
 
+/// Every live PID running as the packaged app `aumid` (a Store app). Each
+/// process is asked for its own ID, so this needs one handle per process;
+/// it runs only when someone chooses Close.
+fn packaged_processes(aumid: &str) -> PlatformResult<Vec<u32>> {
+    let mut pids = Vec::new();
+    for pid in all_pids()? {
+        let Ok(handle) = open_process_query(pid) else {
+            continue;
+        };
+        if app_user_model_id(&handle).is_some_and(|id| id.eq_ignore_ascii_case(aumid)) {
+            pids.push(pid);
+        }
+    }
+    Ok(pids)
+}
+
+/// Every live PID, from a ToolHelp snapshot.
+fn all_pids() -> PlatformResult<Vec<u32>> {
+    // SAFETY: the snapshot handle is closed on all paths, and PROCESSENTRY32W
+    // has its dwSize set before the first call as the API requires.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+            .map_err(|e| PlatformError::Other(format!("CreateToolhelp32Snapshot: {e}")))?;
+        if snapshot == INVALID_HANDLE_VALUE {
+            return Err(PlatformError::Other("invalid process snapshot".into()));
+        }
+        let mut entry = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut pids = Vec::new();
+        if Process32FirstW(snapshot, &mut entry).is_ok() {
+            loop {
+                pids.push(entry.th32ProcessID);
+                if Process32NextW(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+        Ok(pids)
+    }
+}
+
 impl ProcessController for Win32ProcessController {
     /// Every live PID whose image path matches `key`.
     ///
@@ -33,11 +77,14 @@ impl ProcessController for Win32ProcessController {
     /// apps are process trees; closing only the parent leaves the renderers
     /// running and the window responsive.
     fn find_processes(&mut self, key: &AppKey) -> PlatformResult<Vec<u32>> {
-        let AppKey::WindowsExe(target_path) = key else {
-            // Packaged apps need AUMID-based lookup, not implemented yet.
-            return Err(PlatformError::Unsupported(
-                "process lookup for non-exe app keys",
-            ));
+        let target_path = match key {
+            AppKey::WindowsExe(path) => path,
+            AppKey::WindowsAumid(aumid) => return packaged_processes(aumid),
+            _ => {
+                return Err(PlatformError::Unsupported(
+                    "process lookup for non-Windows app keys",
+                ))
+            }
         };
         let target_basename = key.basename().to_string();
 
@@ -122,9 +169,16 @@ mod tests {
     }
 
     #[test]
-    fn packaged_apps_are_reported_as_unsupported_not_silently_ignored() {
+    fn a_packaged_app_that_is_not_running_has_no_processes() {
         let mut c = Win32ProcessController::new();
-        let key = AppKey::WindowsAumid("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".into());
+        let key = AppKey::WindowsAumid("Tether.NotInstalled_0000000000000!App".into());
+        assert_eq!(c.find_processes(&key).expect("lookup"), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn non_windows_keys_are_reported_as_unsupported() {
+        let mut c = Win32ProcessController::new();
+        let key = AppKey::LinuxDesktop("org.mozilla.firefox".into());
         assert!(matches!(
             c.find_processes(&key),
             Err(PlatformError::Unsupported(_))

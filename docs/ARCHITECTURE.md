@@ -67,9 +67,9 @@ Every SQL statement lives in `st-storage`; every enforcement decision in
 1. The session helper polls the foreground window about 10 times a second and
    idle state from `GetLastInputInfo`. Input-idle time does not count while an
    audio session is playing (films are not idle).
-2. It resolves the window to an `AppKey` (executable path today; Store apps
-   all report as `ApplicationFrameHost.exe`, a known gap) and batches
-   observations.
+2. It resolves the window to an `AppKey`: the executable path, or for a
+   Store app inside `ApplicationFrameHost.exe` the hosted app's Application
+   User Model ID (`win-aumid:`), and batches observations.
 3. About once a second it sends `ReportUsage` over its persistent pipe
    connection, with the currently focused app (`focused_key`).
 4. The agent accepts reports only from Tether's own helper
