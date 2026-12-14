@@ -3,7 +3,7 @@ import type { CatalogDto } from "./types/generated/CatalogDto";
 import type { LimitTargetDto } from "./types/generated/LimitTargetDto";
 
 /** The category hues of the design system (docs/DESIGN_SYSTEM.md §3). */
-export type BudgetHue = "games" | "social" | "video" | "music" | "chat" | "work" | "total" | "other";
+export type BudgetHue = "games" | "social" | "video" | "music" | "chat" | "work" | "browse" | "total" | "other";
 
 const BY_SLUG: Record<string, BudgetHue> = {
     games: "games",
@@ -11,6 +11,7 @@ const BY_SLUG: Record<string, BudgetHue> = {
     "short-form-video": "social",
     "video-streaming": "video",
     "music-audio": "music",
+    browsers: "browse",
     communication: "chat",
     productivity: "work",
     creativity: "work",

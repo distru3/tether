@@ -638,6 +638,7 @@
 .tt-hue-chat { --hue: var(--budget-chat); --hue-tile: var(--budget-chat-tile); --hue-fill: var(--budget-chat-fill); --hue-ink: var(--budget-chat-ink); }
 .tt-hue-music { --hue: var(--budget-music); --hue-tile: var(--budget-music-tile); --hue-fill: var(--budget-music-fill); --hue-ink: var(--budget-music-ink); }
 .tt-hue-work { --hue: var(--budget-work); --hue-tile: var(--budget-work-tile); --hue-fill: var(--budget-work-fill); --hue-ink: var(--budget-work-ink); }
+.tt-hue-browse { --hue: var(--budget-browse); --hue-tile: var(--budget-browse-tile); --hue-fill: var(--budget-browse-fill); --hue-ink: var(--budget-browse-ink); }
 .tt-hue-total { --hue: var(--color-accent); --hue-tile: var(--color-accent-subtle); --hue-fill: var(--color-accent-subtle); --hue-ink: var(--text-secondary); }
 .tt-hue-other { --hue: var(--budget-other); --hue-tile: var(--budget-other-tile); --hue-fill: var(--budget-other-fill); --hue-ink: var(--budget-other-ink); }
 

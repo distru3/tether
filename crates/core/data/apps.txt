@@ -1,0 +1,437 @@
+# Tether's app list (docs/adr/0007-app-categorization.md).
+#
+# One rule per line:   <rule> | <category>[+<tag>...] [| <display name>]
+#
+#   exe:<file name>      an executable, any folder (lower case)
+#   pkg:<package name>   a Store app, by package name without the publisher id
+#                        (the part of the family name before the last "_")
+#   path:<fragment>      a fragment of a lower-case path, "\" separated
+#   publisher:<name>     an exact publisher after normalisation: lower case,
+#                        punctuation gone, legal suffixes (Inc, LLC, Ltd,
+#                        Corp, GmbH, s.r.o. ...) dropped
+#
+# Categories are the slugs in crates/core/src/category.rs. Tags only matter
+# for matching limits. The display name, when given, replaces a name that is
+# only the file name. Any edit here changes the table's version, and the
+# agent then sorts again every app a person has not sorted by hand.
+
+# --- Web browsing ----------------------------------------------------------
+exe:chrome.exe | browsers | Google Chrome
+exe:msedge.exe | browsers | Microsoft Edge
+exe:firefox.exe | browsers | Firefox
+exe:brave.exe | browsers | Brave
+exe:opera.exe | browsers | Opera
+exe:vivaldi.exe | browsers | Vivaldi
+exe:arc.exe | browsers | Arc
+exe:iexplore.exe | browsers | Internet Explorer
+exe:waterfox.exe | browsers | Waterfox
+exe:librewolf.exe | browsers | LibreWolf
+exe:zen.exe | browsers | Zen Browser
+exe:chromium.exe | browsers | Chromium
+exe:yandex.exe | browsers | Yandex Browser
+exe:thorium.exe | browsers | Thorium
+
+# --- Games: launchers and stores --------------------------------------------
+exe:steam.exe | games | Steam
+exe:steamwebhelper.exe | games | Steam
+exe:epicgameslauncher.exe | games | Epic Games Launcher
+exe:epicwebhelper.exe | games | Epic Games Launcher
+exe:goggalaxy.exe | games | GOG Galaxy
+exe:battle.net.exe | games | Battle.net
+exe:uplay.exe | games | Ubisoft Connect
+exe:ubisoftconnect.exe | games | Ubisoft Connect
+exe:origin.exe | games | Origin
+exe:ea.exe | games | EA app
+exe:eadesktop.exe | games | EA app
+exe:riotclientservices.exe | games | Riot Client
+exe:riotclientux.exe | games | Riot Client
+exe:leagueclient.exe | games | League of Legends
+exe:leagueclientux.exe | games | League of Legends
+exe:xboxpcapp.exe | games | Xbox
+exe:geforcenow.exe | games | GeForce NOW
+exe:playnite.desktopapp.exe | games | Playnite
+exe:minecraftlauncher.exe | games | Minecraft Launcher
+exe:prismlauncher.exe | games | Prism Launcher
+exe:multimc.exe | games | MultiMC
+exe:curseforge.exe | games | CurseForge
+exe:robloxplayerbeta.exe | games | Roblox
+exe:roblox.exe | games | Roblox
+exe:robloxstudiobeta.exe | creativity | Roblox Studio
+pkg:Microsoft.GamingApp | games | Xbox
+pkg:Microsoft.XboxApp | games | Xbox
+pkg:ROBLOXCORPORATION.ROBLOX | games | Roblox
+pkg:Microsoft.MinecraftUWP | games | Minecraft
+pkg:Microsoft.MicrosoftSolitaireCollection | games | Solitaire
+
+# --- Games: titles -----------------------------------------------------------
+exe:league of legends.exe | games | League of Legends
+exe:valorant.exe | games | VALORANT
+exe:valorant-win64-shipping.exe | games | VALORANT
+exe:cs2.exe | games | Counter-Strike 2
+exe:csgo.exe | games | Counter-Strike
+exe:dota2.exe | games | Dota 2
+exe:rocketleague.exe | games | Rocket League
+exe:fortniteclient-win64-shipping.exe | games | Fortnite
+exe:gta5.exe | games | Grand Theft Auto V
+exe:gta5_enhanced.exe | games | Grand Theft Auto V
+exe:rdr2.exe | games | Red Dead Redemption 2
+exe:minecraft.exe | games | Minecraft
+exe:javaw.exe | games | Minecraft
+exe:terraria.exe | games | Terraria
+exe:stardew valley.exe | games | Stardew Valley
+exe:factorio.exe | games | Factorio
+exe:rimworldwin64.exe | games | RimWorld
+exe:rimworld.exe | games | RimWorld
+exe:civ6.exe | games | Civilization VI
+exe:civilizationvi.exe | games | Civilization VI
+exe:diablo iv.exe | games | Diablo IV
+exe:wow.exe | games | World of Warcraft
+exe:wowclassic.exe | games | World of Warcraft Classic
+exe:overwatch.exe | games | Overwatch
+exe:r5apex.exe | games | Apex Legends
+exe:r5apex_dx12.exe | games | Apex Legends
+exe:destiny2.exe | games | Destiny 2
+exe:eldenring.exe | games | Elden Ring
+exe:cyberpunk2077.exe | games | Cyberpunk 2077
+exe:witcher3.exe | games | The Witcher 3
+exe:bg3.exe | games | Baldur's Gate 3
+exe:bg3_dx11.exe | games | Baldur's Gate 3
+exe:ts4_x64.exe | games | The Sims 4
+exe:cities.exe | games | Cities: Skylines
+exe:eurotrucks2.exe | games | Euro Truck Simulator 2
+exe:genshinimpact.exe | games | Genshin Impact
+exe:starrail.exe | games | Honkai: Star Rail
+exe:zenlesszonezero.exe | games | Zenless Zone Zero
+exe:among us.exe | games | Among Us
+exe:fallguys_client_game.exe | games | Fall Guys
+exe:hollow knight.exe | games | Hollow Knight
+exe:rainbowsix.exe | games | Rainbow Six Siege
+exe:rainbowsix_vulkan.exe | games | Rainbow Six Siege
+exe:tslgame.exe | games | PUBG: Battlegrounds
+exe:osu!.exe | games | osu!
+exe:mudlet.exe | games | Mudlet
+exe:fc24.exe | games | EA SPORTS FC 24
+exe:fc25.exe | games | EA SPORTS FC 25
+exe:helldivers2.exe | games | Helldivers 2
+exe:deadbydaylight-win64-shipping.exe | games | Dead by Daylight
+exe:warframe.x64.exe | games | Warframe
+exe:pathofexile.exe | games | Path of Exile
+exe:pathofexile_x64.exe | games | Path of Exile
+exe:hearthstone.exe | games | Hearthstone
+exe:lethal company.exe | games | Lethal Company
+exe:geometrydash.exe | games | Geometry Dash
+exe:balatro.exe | games | Balatro
+exe:the binding of isaac rebirth.exe | games | The Binding of Isaac
+path:\.minecraft\ | games | Minecraft
+
+# --- Social media and short video --------------------------------------------
+exe:tiktok.exe | short-form-video+social-media | TikTok
+pkg:BytedancePte.Ltd.TikTok | short-form-video+social-media | TikTok
+pkg:Facebook.InstagramBeta | social-media | Instagram
+pkg:9E2F88E3.Twitter | social-media | X
+
+# --- Video and streaming ------------------------------------------------------
+exe:netflix.exe | video-streaming | Netflix
+pkg:4DF9E0F8.Netflix | video-streaming | Netflix
+pkg:Disney.37853FC22B2CE | video-streaming | Disney+
+pkg:AmazonVideo.PrimeVideo | video-streaming | Prime Video
+pkg:Microsoft.ZuneVideo | video-streaming | Films & TV
+exe:twitch.exe | video-streaming | Twitch
+exe:plex.exe | video-streaming | Plex
+exe:plex htpc.exe | video-streaming | Plex
+exe:vlc.exe | video-streaming | VLC
+exe:mpc-hc.exe | video-streaming | MPC-HC
+exe:mpc-hc64.exe | video-streaming | MPC-HC
+exe:mpc-be64.exe | video-streaming | MPC-BE
+exe:mpv.exe | video-streaming | mpv
+exe:potplayermini64.exe | video-streaming | PotPlayer
+exe:potplayermini.exe | video-streaming | PotPlayer
+exe:kodi.exe | video-streaming | Kodi
+exe:stremio.exe | video-streaming | Stremio
+exe:hulu.exe | video-streaming | Hulu
+exe:disneyplus.exe | video-streaming | Disney+
+
+# --- Music and audio ------------------------------------------------------------
+exe:spotify.exe | music-audio | Spotify
+pkg:SpotifyAB.SpotifyMusic | music-audio | Spotify
+pkg:Microsoft.ZuneMusic | music-audio | Media Player
+exe:itunes.exe | music-audio | iTunes
+exe:applemusic.exe | music-audio | Apple Music
+exe:apple music.exe | music-audio | Apple Music
+exe:musicbee.exe | music-audio | MusicBee
+exe:foobar2000.exe | music-audio | foobar2000
+exe:winamp.exe | music-audio | Winamp
+exe:aimp.exe | music-audio | AIMP
+exe:tidal.exe | music-audio | TIDAL
+exe:deezer.exe | music-audio | Deezer
+exe:amazon music.exe | music-audio | Amazon Music
+
+# --- Communication ------------------------------------------------------------
+exe:discord.exe | communication | Discord
+exe:discordptb.exe | communication | Discord
+exe:discordcanary.exe | communication | Discord
+exe:telegram.exe | communication | Telegram
+pkg:TelegramMessengerLLP.TelegramDesktop | communication | Telegram
+exe:whatsapp.exe | communication | WhatsApp
+exe:whatsapp.root.exe | communication | WhatsApp
+pkg:5319275A.WhatsAppDesktop | communication | WhatsApp
+exe:signal.exe | communication | Signal
+exe:viber.exe | communication | Viber
+exe:skype.exe | communication | Skype
+pkg:Microsoft.SkypeApp | communication | Skype
+exe:wechat.exe | communication | WeChat
+exe:weixin.exe | communication | WeChat
+exe:line.exe | communication | LINE
+exe:element.exe | communication | Element
+exe:messenger.exe | communication | Messenger
+exe:ms-teams.exe | communication | Microsoft Teams
+exe:teams.exe | communication | Microsoft Teams
+pkg:MSTeams | communication | Microsoft Teams
+exe:zoom.exe | communication | Zoom
+exe:slack.exe | communication | Slack
+exe:ts3client_win64.exe | communication | TeamSpeak
+exe:teamspeak.exe | communication | TeamSpeak
+exe:mumble.exe | communication | Mumble
+exe:thunderbird.exe | communication | Thunderbird
+exe:outlook.exe | communication | Outlook
+exe:olk.exe | communication | Outlook
+pkg:Microsoft.OutlookForWindows | communication | Outlook
+exe:mail.exe | communication | Mail
+pkg:Microsoft.YourPhone | communication | Phone Link
+
+# --- Productivity and office -------------------------------------------------
+exe:winword.exe | productivity | Word
+exe:excel.exe | productivity | Excel
+exe:powerpnt.exe | productivity | PowerPoint
+exe:onenote.exe | productivity | OneNote
+pkg:Microsoft.Office.OneNote | productivity | OneNote
+exe:msaccess.exe | productivity | Access
+exe:mspub.exe | productivity | Publisher
+exe:visio.exe | productivity | Visio
+exe:winproj.exe | productivity | Project
+exe:soffice.exe | productivity | LibreOffice
+exe:soffice.bin | productivity | LibreOffice
+exe:swriter.exe | productivity | LibreOffice Writer
+exe:scalc.exe | productivity | LibreOffice Calc
+exe:wps.exe | productivity | WPS Office
+exe:notion.exe | productivity | Notion
+exe:obsidian.exe | productivity | Obsidian
+exe:evernote.exe | productivity | Evernote
+exe:trello.exe | productivity | Trello
+exe:todoist.exe | productivity | Todoist
+pkg:Microsoft.Todos | productivity | Microsoft To Do
+exe:clickup.exe | productivity | ClickUp
+exe:miro.exe | productivity | Miro
+exe:linear.exe | productivity | Linear
+pkg:Microsoft.MicrosoftStickyNotes | productivity | Sticky Notes
+
+# --- Creativity and design -----------------------------------------------------
+exe:photoshop.exe | creativity | Photoshop
+exe:illustrator.exe | creativity | Illustrator
+exe:indesign.exe | creativity | InDesign
+exe:adobe premiere pro.exe | creativity | Premiere Pro
+exe:premiere pro.exe | creativity | Premiere Pro
+exe:afterfx.exe | creativity | After Effects
+exe:lightroom.exe | creativity | Lightroom
+exe:resolve.exe | creativity | DaVinci Resolve
+exe:figma.exe | creativity | Figma
+exe:gimp.exe | creativity | GIMP
+exe:gimp-2.10.exe | creativity | GIMP
+exe:inkscape.exe | creativity | Inkscape
+exe:krita.exe | creativity | Krita
+exe:blender.exe | creativity | Blender
+exe:maya.exe | creativity | Maya
+exe:mayacmd.exe | creativity | Maya
+exe:3dsmax.exe | creativity | 3ds Max
+exe:acad.exe | creativity | AutoCAD
+exe:sketchup.exe | creativity | SketchUp
+exe:affinity photo.exe | creativity | Affinity Photo
+exe:affinity designer.exe | creativity | Affinity Designer
+exe:audacity.exe | creativity | Audacity
+exe:fl64.exe | creativity | FL Studio
+exe:ableton live 12 suite.exe | creativity | Ableton Live
+exe:reaper.exe | creativity | REAPER
+exe:obs64.exe | creativity | OBS Studio
+exe:obs.exe | creativity | OBS Studio
+exe:paint.net.exe | creativity | Paint.NET
+exe:mspaint.exe | creativity | Paint
+pkg:Microsoft.Paint | creativity | Paint
+exe:clipstudiopaint.exe | creativity | Clip Studio Paint
+exe:capcut.exe | creativity | CapCut
+exe:canva.exe | creativity | Canva
+
+# --- Education and reading -----------------------------------------------------
+exe:kindle.exe | education | Kindle
+exe:calibre.exe | education | calibre
+exe:acrord32.exe | education | Adobe Acrobat Reader
+exe:acrobat.exe | education | Adobe Acrobat
+exe:sumatrapdf.exe | education | SumatraPDF
+exe:foxitpdfreader.exe | education | Foxit PDF Reader
+exe:anki.exe | education | Anki
+exe:zotero.exe | education | Zotero
+exe:scratch 3.exe | education | Scratch
+exe:geogebra.exe | education | GeoGebra
+
+# --- Finance ---------------------------------------------------------------------
+exe:quicken.exe | finance | Quicken
+exe:turbotax.exe | finance | TurboTax
+exe:tradingview.exe | finance | TradingView
+exe:binance.exe | finance | Binance
+
+# --- AI assistants ---------------------------------------------------------------
+exe:chatgpt.exe | ai-chatbots | ChatGPT
+exe:claude.exe | ai-chatbots | Claude
+pkg:Microsoft.Copilot | ai-chatbots | Copilot
+
+# --- News ------------------------------------------------------------------------
+pkg:Microsoft.BingNews | news | Microsoft News
+
+# --- Development (never blocked) ---------------------------------------------------
+exe:code.exe | development | Visual Studio Code
+exe:code - insiders.exe | development | Visual Studio Code Insiders
+exe:vscodium.exe | development | VSCodium
+exe:cursor.exe | development | Cursor
+exe:windsurf.exe | development | Windsurf
+exe:zed.exe | development | Zed
+exe:devenv.exe | development | Visual Studio
+exe:idea64.exe | development | IntelliJ IDEA
+exe:pycharm64.exe | development | PyCharm
+exe:webstorm64.exe | development | WebStorm
+exe:rider64.exe | development | Rider
+exe:clion64.exe | development | CLion
+exe:goland64.exe | development | GoLand
+exe:rustrover64.exe | development | RustRover
+exe:datagrip64.exe | development | DataGrip
+exe:phpstorm64.exe | development | PhpStorm
+exe:studio64.exe | development | Android Studio
+exe:eclipse.exe | development | Eclipse
+exe:notepad++.exe | development | Notepad++
+exe:sublime_text.exe | development | Sublime Text
+exe:gvim.exe | development | Vim
+exe:nvim-qt.exe | development | Neovim
+exe:neovide.exe | development | Neovide
+exe:emacs.exe | development | Emacs
+exe:git-bash.exe | development | Git Bash
+exe:mintty.exe | development | Git Bash
+exe:wt.exe | development | Windows Terminal
+exe:windowsterminal.exe | development | Windows Terminal
+exe:windows terminal.exe | development | Windows Terminal
+pkg:Microsoft.WindowsTerminal | development | Windows Terminal
+exe:openconsole.exe | development | Console
+exe:conhost.exe | development | Console
+exe:cmd.exe | development | Command Prompt
+exe:powershell.exe | development | PowerShell
+exe:pwsh.exe | development | PowerShell
+exe:powershell_ise.exe | development | PowerShell ISE
+exe:wsl.exe | development | WSL
+exe:alacritty.exe | development | Alacritty
+exe:wezterm-gui.exe | development | WezTerm
+exe:docker desktop.exe | development | Docker Desktop
+exe:postman.exe | development | Postman
+exe:insomnia.exe | development | Insomnia
+exe:putty.exe | development | PuTTY
+exe:wireshark.exe | development | Wireshark
+exe:unity.exe | development | Unity
+exe:unity hub.exe | development | Unity Hub
+exe:unrealeditor.exe | development | Unreal Editor
+exe:godot.exe | development | Godot
+exe:github desktop.exe | development | GitHub Desktop
+exe:githubdesktop.exe | development | GitHub Desktop
+exe:sourcetree.exe | development | Sourcetree
+exe:dbeaver.exe | development | DBeaver
+exe:heidisql.exe | development | HeidiSQL
+exe:octave.exe | development | Octave
+exe:octave-gui.exe | development | Octave
+exe:matlab.exe | development | MATLAB
+
+# --- Utilities and system (never blocked) --------------------------------------------
+exe:explorer.exe | utilities-system | File Explorer
+exe:taskmgr.exe | utilities-system | Task Manager
+exe:regedit.exe | utilities-system | Registry Editor
+exe:mmc.exe | utilities-system | Management Console
+exe:notepad.exe | utilities-system | Notepad
+pkg:Microsoft.WindowsNotepad | utilities-system | Notepad
+exe:calculator.exe | utilities-system | Calculator
+exe:calculatorapp.exe | utilities-system | Calculator
+pkg:Microsoft.WindowsCalculator | utilities-system | Calculator
+exe:systemsettings.exe | utilities-system | Settings
+exe:control.exe | utilities-system | Control Panel
+exe:searchhost.exe | utilities-system | Windows Search
+exe:startmenuexperiencehost.exe | utilities-system | Start
+exe:shellexperiencehost.exe | utilities-system | Windows Shell
+exe:lockapp.exe | utilities-system | Lock screen
+exe:onedrive.exe | utilities-system | OneDrive
+exe:dropbox.exe | utilities-system | Dropbox
+exe:7zfm.exe | utilities-system | 7-Zip
+exe:winrar.exe | utilities-system | WinRAR
+exe:qbittorrent.exe | utilities-system | qBittorrent
+exe:snippingtool.exe | utilities-system | Snipping Tool
+pkg:Microsoft.ScreenSketch | utilities-system | Snipping Tool
+pkg:Microsoft.Windows.Photos | utilities-system | Photos
+pkg:Microsoft.WindowsStore | utilities-system | Microsoft Store
+pkg:Microsoft.WindowsAlarms | utilities-system | Clock
+pkg:Microsoft.BingWeather | utilities-system | Weather
+exe:powertoys.exe | utilities-system | PowerToys
+exe:everything.exe | utilities-system | Everything
+exe:sharex.exe | utilities-system | ShareX
+exe:vmware.exe | utilities-system | VMware Workstation
+exe:virtualbox.exe | utilities-system | VirtualBox
+exe:virtualboxvm.exe | utilities-system | VirtualBox
+exe:ccleaner.exe | utilities-system | CCleaner
+exe:ccleaner64.exe | utilities-system | CCleaner
+exe:teamviewer.exe | utilities-system | TeamViewer
+exe:anydesk.exe | utilities-system | AnyDesk
+exe:1password.exe | utilities-system | 1Password
+exe:bitwarden.exe | utilities-system | Bitwarden
+exe:keepass.exe | utilities-system | KeePass
+exe:keepassxc.exe | utilities-system | KeePassXC
+# Tether itself: blocking the app or its service would lock the PC up.
+exe:screentime-ui.exe | utilities-system | Tether
+exe:tether.exe | utilities-system | Tether
+exe:screentime-agent.exe | utilities-system | Tether
+exe:screentime-session.exe | utilities-system | Tether
+
+# --- Publishers (exact, after normalisation) ----------------------------------------
+publisher:riot games | games
+publisher:valve | games
+publisher:electronic arts | games
+publisher:ubisoft | games
+publisher:ubisoft entertainment | games
+publisher:epic games | games
+publisher:blizzard entertainment | games
+publisher:activision | games
+publisher:activision blizzard | games
+publisher:bethesda softworks | games
+publisher:rockstar games | games
+publisher:cd projekt red | games
+publisher:square enix | games
+publisher:bandai namco entertainment | games
+publisher:capcom | games
+publisher:sega | games
+publisher:mojang | games
+publisher:mojang studios | games
+publisher:roblox | games
+publisher:take-two interactive | games
+publisher:2k | games
+publisher:bungie | games
+publisher:fromsoftware | games
+publisher:paradox interactive | games
+publisher:krafton | games
+publisher:innersloth | games
+publisher:larian studios | games
+publisher:hoyoverse | games
+publisher:cognosphere | games
+publisher:jetbrains | development
+publisher:github | development
+publisher:adobe | creativity
+publisher:adobe systems | creativity
+publisher:autodesk | creativity
+publisher:blackmagic design | creativity
+publisher:ableton | creativity
+publisher:image-line | creativity
+publisher:discord | communication
+publisher:telegram fz-llc | communication
+publisher:slack technologies | communication
+publisher:zoom video communications | communication
+publisher:spotify | music-audio
+publisher:netflix | video-streaming

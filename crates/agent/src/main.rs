@@ -19,7 +19,6 @@
 //! updates the shared "last focused app" fact, which the evaluation tick feeds
 //! into the enforcer exactly as the old sampler did.
 
-mod classify;
 mod cli;
 mod enforcer;
 mod family_dns;
@@ -29,6 +28,7 @@ mod platform;
 mod policy;
 mod sampler;
 mod service;
+mod sorting;
 mod supervisor;
 
 use std::path::{Path, PathBuf};
@@ -244,7 +244,13 @@ fn run_daemon(mode_label: &'static str) -> Result<()> {
     );
 
     let uncategorized = {
-        let guard = lock_db(&db);
+        let mut guard = lock_db(&db);
+        // A new app list sorts again what the old one placed (docs/adr/0007).
+        match sorting::classify_stale(&mut guard) {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(apps = n, "sorted apps with the current app list"),
+            Err(e) => tracing::warn!(error = %e, "sorting apps with the current app list failed"),
+        }
         guard
             .category_id(st_core::category::UNCATEGORIZED_SLUG)
             .context("uncategorized category missing; database seed failed")?
@@ -563,27 +569,9 @@ fn persist(
         now,
     )?;
 
-    // Auto-classify an app the first time it is seen: only when it still sits in
-    // the default (uncategorized) bucket and no human has overridden it. The
-    // check is cheap and idempotent, so already-classified apps are untouched.
-    let (primary, user_classified, display_name, publisher) = db.app_metadata(app_id)?;
-    if !user_classified && primary == default_category {
-        if let Some(classification) =
-            classify::classify(&pending.key, Some(&display_name), publisher.as_deref())
-        {
-            let primary_id = db.category_id(classification.primary)?;
-            let mut tags = Vec::with_capacity(classification.tags.len());
-            for tag in classification.tags {
-                tags.push(db.category_id(tag)?);
-            }
-            db.set_app_categories(app_id, primary_id, &tags, false)?;
-            tracing::debug!(
-                app = %pending.key,
-                primary = classification.primary,
-                "auto-classified app"
-            );
-        }
-    }
+    // Sort it with the current app list unless that already happened or a
+    // person sorted it (docs/adr/0007).
+    sorting::classify_if_due(db, app_id)?;
 
     db.record_interval(&st_core::model::UsageInterval {
         subject: SubjectRef::App(app_id),

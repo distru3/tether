@@ -122,6 +122,10 @@
   --budget-work-tile: #332B1C;
   --budget-work-fill: #4E4220;
   --budget-work-ink: #EBDDA6;
+  --budget-browse: #B16D49;
+  --budget-browse-tile: #34221C;
+  --budget-browse-fill: #553426;
+  --budget-browse-ink: #EBCFC0;
   --ring-track: #3A2752;
   /* Weekly bars: visible on the card (3:1), unlike the ring track. */
   --week-bar: #6B5A8C;
@@ -247,6 +251,10 @@
   --budget-work-tile: #FBF3D3;
   --budget-work-fill: #F1E2A0;
   --budget-work-ink: #5C4D00;
+  --budget-browse: #81411D;
+  --budget-browse-tile: #F6E9E1;
+  --budget-browse-fill: #EBCDBB;
+  --budget-browse-ink: #4A220C;
   --ring-track: #ECE5F6;
   --week-bar: #DDD3EC;
   --week-bar-hover: #C9BBE0;

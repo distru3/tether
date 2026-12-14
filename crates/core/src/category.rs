@@ -53,6 +53,12 @@ pub struct Category {
 /// app having one primary category and any number of tags.
 pub const BUILTIN_CATEGORIES: &[BuiltinCategory] = &[
     BuiltinCategory {
+        slug: "browsers",
+        name: "Web browsing",
+        kind: CategoryKind::Limitable,
+        color: "#81411d",
+    },
+    BuiltinCategory {
         slug: "games",
         name: "Games",
         kind: CategoryKind::Limitable,
@@ -163,6 +169,9 @@ pub const BUILTIN_CATEGORIES: &[BuiltinCategory] = &[
         color: "#9f1239",
     },
 ];
+
+/// Slug of Web browsing: browsers, until browser time splits them by site.
+pub const BROWSERS_SLUG: &str = "browsers";
 
 /// Slug assigned to anything the classifier cannot place.
 pub const UNCATEGORIZED_SLUG: &str = "uncategorized";

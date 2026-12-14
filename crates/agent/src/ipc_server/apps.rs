@@ -40,12 +40,16 @@ pub(super) fn categorize(ctx: &Ctx, app_id: i64, primary: Option<i64>, tags: &[i
             Err(e) => error_internal(format!("categorise: {e}")),
         },
         None => {
-            // Auto-detect requested: reset to uncategorized and clear user flag
+            // Back to automatic: hand the app to the classifier and sort it now.
             let uncat = match db.category_id("uncategorized") {
                 Ok(id) => id,
                 Err(e) => return error_internal(format!("missing uncategorized category: {e}")),
             };
-            match db.set_app_categories(app_id, uncat, &[], false) {
+            let reset = db
+                .set_app_categories(app_id, uncat, &[], false)
+                .map_err(anyhow::Error::from)
+                .and_then(|()| crate::sorting::classify_app(&mut db, app_id));
+            match reset {
                 Ok(()) => accepted(ctx.clock.now_utc()),
                 Err(e) => error_internal(format!("categorise: {e}")),
             }
@@ -81,25 +85,8 @@ pub(super) fn register_discovered_apps(
         };
         registered_count += 1;
 
-        // Auto-classify if not user classified and currently uncategorized
-        if let Ok((primary, user_classified)) = db.app_category_state(app_id) {
-            if !user_classified && primary == default_category {
-                if let Some(classification) = crate::classify::classify(
-                    &app.key,
-                    Some(&app.display_name),
-                    app.publisher.as_deref(),
-                ) {
-                    if let Ok(primary_id) = db.category_id(classification.primary) {
-                        let mut tags = Vec::with_capacity(classification.tags.len());
-                        for tag in classification.tags {
-                            if let Ok(tag_id) = db.category_id(tag) {
-                                tags.push(tag_id);
-                            }
-                        }
-                        let _ = db.set_app_categories(app_id, primary_id, &tags, false);
-                    }
-                }
-            }
+        if let Err(e) = crate::sorting::classify_if_due(&mut db, app_id) {
+            tracing::warn!(app = app_id, error = %e, "could not sort a discovered app");
         }
     }
 

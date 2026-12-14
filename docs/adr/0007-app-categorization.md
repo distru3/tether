@@ -1,7 +1,8 @@
 # ADR 0007: Better app categorization
 
-Date: 2026-10-15
-Status: Proposed (plan; nothing here is built yet)
+Date: 2026-10-15, decided 2026-12-14
+Status: Accepted. Parts 2 and 3 are built; part 1 next, then part 4
+together with budgets as app groups.
 
 ## Context
 
@@ -43,9 +44,15 @@ whether it can be blocked at all. Today it is often wrong or missing.
 - Nothing asks about the apps that matter: the uncategorized ones with
   the most time.
 
-## Decision (proposed)
+## Decision
 
-Four parts, in this order. Each is shippable alone.
+Four parts, in this order. Each is shippable alone. The owner decided:
+
+- Web browsing is a limitable category now, before the browser extension.
+- The Apps page offers the 8 groups; the 18 fine categories sit under
+  "More".
+- Parts 1–3 (smarter sorting) come first; part 4 is built together with
+  budgets as app groups.
 
 ### 1. Know more about each app
 
@@ -70,8 +77,10 @@ Four parts, in this order. Each is shippable alone.
 
 ### 2. A real signature database, re-applied when it improves
 
-- **Data file**: move the table out of code into `crates/agent/data/apps.toml`,
-  embedded at build time. Each entry can match on:
+- **Data file**: move the table and the classifier out of the agent into
+  `st-core` (pure logic, so the accuracy test runs on any machine), with the
+  table in `crates/core/data/apps.txt`: one entry per line, parsed by
+  `st-core` itself, embedded at build time. Each entry can match on:
   - executable name;
   - Store package family;
   - path pattern;
@@ -141,6 +150,3 @@ item 3 (budgets as app groups):
 - The signature table becomes data that can be reviewed and grown without
   touching code. There are no online lookups: everything ships with the
   app, in keeping with "nothing leaves the PC".
-- Open questions for the owner:
-  - Should Web browsing be limitable on its own before the extension exists?
-  - Should the fine categories be hidden by default?

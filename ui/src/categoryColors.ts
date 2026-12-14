@@ -18,6 +18,7 @@ const FALLBACK_PALETTE = [
 
 const LABEL_COLORS: Record<string, string> = {
   "games": "#8B5CF6",
+  "web browsing": "#81411D",
   "social media": "#3B82F6",
   "short-form video": "#EC4899",
   "video & streaming": "#EF4444",

@@ -24,13 +24,13 @@ same change.
   Today, Activity, tray panel, block-screen reasons. Dialog styles (`.dialog`,
   `.btn`, `.field`, `.pin-input`) are in `app.css`; the budget editor and the
   switch (`.toggle-switch`) in `redesign.css`.
-- **Category hues**: `tt-hue-{games,social,video,music,chat,work,total,other}`
+- **Category hues**: `tt-hue-{games,social,video,music,chat,work,browse,total,other}`
   sets `--hue`, `--hue-tile`, `--hue-fill`, `--hue-ink` (`ui/src/budgetHue.ts`:
   Games → games; Social Media and Short-Form Video → social; Video & Streaming
   → video; Music & Audio → music; Communication → chat; Productivity,
-  Creativity, Education, Finance, AI Assistants and Development → work; total
-  → total; everything else (browsers and other uncategorised apps, News,
-  Shopping, Utilities) → other). Stacks follow `STACK_ORDER`
+  Creativity, Education, Finance, AI Assistants and Development → work; Web
+  browsing → browse; total → total; everything else (uncategorised apps,
+  News, Shopping, Utilities) → other). Stacks follow `STACK_ORDER`
   (`activityModel.ts`), whose neighbours stay apart under colour blindness.
 - **Fonts** are bundled (Rubik, Unbounded, JetBrains Mono via fontsource); the
   Tauri CSP blocks remote fonts.

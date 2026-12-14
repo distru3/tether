@@ -88,9 +88,17 @@ Every SQL statement lives in `st-storage`; every enforcement decision in
    (`DayKey`). The UI mirrors the same setting so "today" matches.
 
 App discovery runs once per helper start: Start menu shortcuts, the uninstall
-registry and Windows' GameConfigStore. The agent classifies new apps
-(`classify.rs`: exact names, paths, publishers, name keywords) only while the
-person hasn't categorised them.
+registry and Windows' GameConfigStore.
+
+**Sorting apps** (ADR 0007): `st_core::classify` places an app with the app
+list in `crates/core/data/apps.txt` (executable and Store package names, game
+library folders, exact publishers, then a few name keywords), and the agent
+applies it through `sorting.rs` whenever it meets an app. Each placement is
+stored with the rule that made it (`apps.classified_by`) and the list's
+version (a hash of the file); at startup the agent sorts again every app the
+current list has not seen, so a better list fixes old guesses. An app a
+person sorted (`classified_by = 'user'`) is never touched. A usage report's
+file-name-only name never replaces a real name from discovery.
 
 Each app has one primary category (reports add up to 100 %) plus optional tag
 categories that only matter for matching limits. Categories marked
@@ -176,6 +184,7 @@ shipped migration, add a new one.
 | 0004 | Wall-clock expiry on overrides |
 | 0005 | `block_reasons` (answers on the block screen) |
 | 0006 | `accounts`; `account_id` on usage, blocks, overrides and block reasons |
+| 0007 | `apps.classified_by`, `apps.classifier_version` (how and with which app list an app was sorted) |
 
 The audit log records PIN set/removed, rejected credentials, overrides,
 backward clock jumps and accounts being watched or unwatched.

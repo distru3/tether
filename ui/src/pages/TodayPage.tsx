@@ -50,7 +50,7 @@ interface TodayPageProps {
     locked?: boolean;
 }
 
-const HUE_ORDER: BudgetHue[] = ["games", "social", "video", "music", "chat", "work", "other"];
+const HUE_ORDER: BudgetHue[] = ["games", "social", "video", "music", "chat", "browse", "work", "other"];
 
 /** A clock time in the UI language: "4 AM", "10:30 PM". */
 function timeLabel(d: Date): string {

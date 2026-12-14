@@ -353,7 +353,8 @@
     "development": "Development & Tools",
     "utilities-system": "Utilities & System",
     "adult-content": "Adult Content",
-    "gambling": "Gambling & Betting"
+    "gambling": "Gambling & Betting",
+    "browsers": "Web browsing"
   },
   "limitsPage": {
     "title": "Limits",
@@ -637,7 +638,8 @@
     "video": "Video and streaming",
     "music": "Music",
     "chat": "Chat",
-    "work": "Work and school"
+    "work": "Work and school",
+    "browse": "Web browsing"
   },
   "accounts": {
     "region": "Account",

@@ -67,10 +67,12 @@ and every chart of use; an app without a budget takes its category's hue.
 | Music | `#FBE4F1` | `#F3C3DF` | `#BF3A8E` | `#3A1B36` | `#58264F` | `#E0559F` |
 | Chat | `#E3ECFA` | `#C2D5F3` | `#1F5FBF` | `#1B2448` | `#26386E` | `#3A72D8` |
 | Work and school | `#FBF3D3` | `#F1E2A0` | `#BB9F00` | `#332B1C` | `#4E4220` | `#D9B92A` |
+| Web browsing | `#F6E9E1` | `#EBCDBB` | `#81411D` | `#34221C` | `#553426` | `#B16D49` |
 | Everything else | `#EEEAF3` | `#DDD6E7` | `#B9AFC8` | `#2A2238` | `#3A3150` | `#8A7CA6` |
 
-The six colours were checked with a colour-blindness simulation: neighbours in
-a stack (video, chat, social, games, work, music) stay clearly apart; a few
+The seven colours were checked with a colour-blindness simulation: neighbours
+in a stack (video, browsing, chat, social, games, work, music) stay clearly
+apart; copper was the one family still clear of the other six; a few
 non-neighbour pairs are close for colour-blind readers, so every chart keeps
 its legend and 2px gaps between blocks. Gold is under 3:1 on white, so it
 never carries text.
