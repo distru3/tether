@@ -84,8 +84,8 @@ same change.
   time ends with the unlock.
 - **Child view**: profile "Someone I look after", a PIN set, a watched
   account on screen, and locked. Today and Activity stay, without tile Edit
-  buttons, the Add a budget button, the suggestion, All apps or category
-  changes; Limits and Settings show `components/LockedPage.tsx` ("Limits
+  buttons, the Add a budget button, the suggestion, the "What is …?" card,
+  All apps or category changes; Limits and Settings show `components/LockedPage.tsx` ("Limits
   are set by a grown-up", Unlock).
 
 ## 2a. Motion (`ui/src/motion.ts`, the Motion section of `tether.css`)
@@ -141,10 +141,16 @@ suggestion, schedule and website cards, most used apps, this week.
 - **Suggestion** ("From last week", `suggestBudget`): the most used app with
   no budget, averaging 45 min a day or more; Add a budget / Not now (hidden
   for 7 days, `localStorage`). Only on today, only when a budget exists.
+- **"What is …?"** (`AskCard`, `appsModel.ts appToAsk`): the most used
+  app nobody has sorted and the app list could not place, once past 30
+  minutes today; the eight groups and Skip. Answered or skipped, it is not
+  asked again (`localStorage tether_apps_asked`). Only on today.
 - **Schedule card**: the schedule on now, else the next one. **Websites
   card**: sites blocked and Family DNS. Both open Limits.
-- **Most used** (`UsageAside`) and **This week** (`WeeklyChart`: bars open a
-  day; a sentence instead of bars when nothing is recorded).
+- **Most used** (`UsageAside`: All apps and each app's category open the
+  Apps view, the latter searched to that app) and **This week**
+  (`WeeklyChart`: bars open a day; a sentence instead of bars when nothing
+  is recorded).
 
 ## 4. Limits (`pages/LimitsPage.tsx`)
 
@@ -217,13 +223,25 @@ its hint says it only applies to "Me" when the PIN is the safeguard),
 off takes the PIN and lifts its blocks; "(you)" marks this account),
 **Timer on screen** (show timer, in full-screen games, peek shortcut, chime
 volume with Play), **Day and tracking** (day start, idle after), **Language
-and look**, **Apps** (opens the app directory), **About and help** (version
+and look**, **Apps** (opens the Apps view), **About and help** (version
 and six help topics, collapsible). Changes go through `actions.setSetting`;
 the agent decides which need the PIN and the UI asks for it then
 (`useLedgerActions.guarded`).
 
-App directory (`AppDirectoryDialog.tsx`) and categorize dialog
-(`CategorizeDialog.tsx`) still use the older dialog layout.
+**Apps view** (`components/AppsView.tsx`, `appsModel.ts`; ADR 0007 part
+4), a page over the current tab with Back, from Settings → Apps and from
+Today: a search, then **"N apps need a home"** (apps nobody sorted that the
+app list could not place, most used this week first, by the viewed
+account's own week), then **Sorted apps**. Each row: name, publisher or
+how it was sorted ("A known app", "In a game library folder", "Published
+by Valve", "You chose this", "A guess from its name" with **Looks right**),
+time this week, the eight group chips (its group on; a chip keeps the
+app's own category when that is already in the group, else the group's
+home category), and More choices (every category, and "Sort automatically"
+for an app a person sorted). After a move, a banner offers the same move
+for the other apps from that publisher, else that folder ("Move the other
+2 apps from Ubisoft to Games too?"). Every move goes through
+`actions.sortApps` (one PIN prompt for several apps).
 
 ## 7. Setup (`components/setup/SetupFlow.tsx`)
 

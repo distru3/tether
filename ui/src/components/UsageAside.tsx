@@ -13,8 +13,10 @@ interface UsageAsideProps {
   catalog?: CatalogDto | null;
   /** For extra time running on an app's budget. */
   summary?: DaySummaryDto | null;
-  onCategorize?: (appId: number, appName: string, primaryId: number | null, tagIds: number[]) => void;
-  onOpenAppDirectory?: () => void;
+  /** Open the Apps view at this app, to change where it belongs. */
+  onOpenApp?: (appName: string) => void;
+  /** Open the Apps view. */
+  onOpenApps?: () => void;
 }
 
 /**
@@ -22,7 +24,7 @@ interface UsageAsideProps {
  * counts toward (as on the day strip); the category is a neutral button that
  * opens the categorize dialog.
  */
-export function UsageAside({ entries, total, catalog = null, summary = null, onCategorize, onOpenAppDirectory }: UsageAsideProps) {
+export function UsageAside({ entries, total, catalog = null, summary = null, onOpenApp, onOpenApps }: UsageAsideProps) {
   const { t } = useTranslation();
   const ranked = [...entries].sort((a, b) => b.seconds - a.seconds).slice(0, 5);
   const max = Math.max(ranked[0]?.seconds ?? 0, 1);
@@ -31,8 +33,8 @@ export function UsageAside({ entries, total, catalog = null, summary = null, onC
     <section className="tt-card tt-usage" aria-labelledby="usage-title">
       <div className="tt-card-head">
         <h2 id="usage-title" className="tt-card-title">{t("usage.mostUsed")}</h2>
-        {onOpenAppDirectory && (
-          <button type="button" className="tt-link" onClick={onOpenAppDirectory} title={t("usage.allAppsHint")}>
+        {onOpenApps && (
+          <button type="button" className="tt-link" onClick={onOpenApps} title={t("usage.allAppsHint")}>
             {t("usage.allApps")}
           </button>
         )}
@@ -63,11 +65,11 @@ export function UsageAside({ entries, total, catalog = null, summary = null, onC
                 </div>
                 <div className="tt-usage-sub">
                   <span>{t("usage.shareOfDay", { percent })}</span>
-                  {onCategorize ? (
+                  {onOpenApp ? (
                     <button
                       type="button"
                       className="tt-usage-cat"
-                      onClick={() => onCategorize(entry.id, entry.label, appObj?.primary_category ?? null, appObj?.tags ?? [])}
+                      onClick={() => onOpenApp(entry.label)}
                       title={t("usage.changeCategory")}
                     >
                       {catName}

@@ -4,8 +4,7 @@ import { ShieldOff } from "lucide-react";
 import { UsageAside } from "./components/UsageAside";
 
 import { BlockedBanner } from "./components/BlockedBanner";
-import { CategorizeDialog } from "./components/CategorizeDialog";
-import { AppDirectoryDialog } from "./components/AppDirectoryDialog";
+import { AppsView } from "./components/AppsView";
 import { LimitEditorDialog } from "./components/LimitEditorDialog";
 import { SetupFlow } from "./components/setup/SetupFlow";
 import { PinGate } from "./components/PinGate";
@@ -148,7 +147,9 @@ function MainDashboard() {
   };
 
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
-  const [appDirectoryOpen, setAppDirectoryOpen] = useState(false);
+  // The Apps view (docs/adr/0007), over whichever tab opened it.
+  const [appsView, setAppsView] = useState<{ search: string } | null>(null);
+  const openApps = (search = "") => setAppsView({ search });
   const [pendingSettings, setPendingSettings] = useState<Record<string, boolean>>({});
   async function handleUpdateSetting(key: string, value: string) {
     setPendingSettings((prev) => ({ ...prev, [key]: true }));
@@ -180,6 +181,7 @@ function MainDashboard() {
   }
 
   const selectTab = (tab: TabKey) => {
+    setAppsView(null);
     if (tab === activeTab) return;
     const direction = TAB_ORDER.indexOf(tab) > TAB_ORDER.indexOf(activeTab) ? "forward" : "back";
     navigate(direction, () => {
@@ -237,6 +239,8 @@ function MainDashboard() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [goPrevDay, goNextDay]);
 
+  // Which tab shows: none while the Apps view is open (never in child view).
+  const tab: TabKey | null = appsView !== null && !childView ? null : activeTab;
   const loading = phase === "connecting" && summary === null;
   const total = summary?.total_seconds ?? 0;
   const apps = (summary?.apps ?? []).filter((row) => row.seconds > 0);
@@ -283,7 +287,7 @@ function MainDashboard() {
           blockedCount={blockedCount}
           focusActive={false}
           activeLimitsCount={activeLimitsCount}
-          showDayPicker={activeTab === "overview"}
+          showDayPicker={tab === "overview"}
           unlockedMinutes={unlockedMinutes}
           onLock={actions.lock}
         />
@@ -309,11 +313,23 @@ function MainDashboard() {
               </div>
             )}
 
-            {(activeTab === "overview" || activeTab === "activity") && (
+            {tab === null && appsView !== null && (
+              <div className="tab-page">
+                <AppsView
+                  catalog={catalog}
+                  actions={actions}
+                  initialSearch={appsView.search}
+                  viewedAccount={viewing}
+                  onBack={() => setAppsView(null)}
+                />
+              </div>
+            )}
+
+            {(tab === "overview" || tab === "activity") && (
               <AccountBar accounts={accounts} own={ownAccount} viewing={viewing} onView={viewAccount} />
             )}
 
-            {activeTab === "overview" && (
+            {tab === "overview" && (
               <div className="tab-page">
                 <TodayPage
                   viewedAccount={viewing}
@@ -352,8 +368,8 @@ function MainDashboard() {
                           total={total}
                           catalog={catalog}
                           summary={summary}
-                          onCategorize={childView ? undefined : actions.openCategorize}
-                          onOpenAppDirectory={childView ? undefined : () => setAppDirectoryOpen(true)}
+                          onOpenApp={childView ? undefined : (name) => openApps(name)}
+                          onOpenApps={childView ? undefined : () => openApps()}
                         />
                       )}
                       <WeeklyChart week={week} viewDay={viewDay} loading={weekLoading} onSelectDay={setViewDay} />
@@ -363,13 +379,13 @@ function MainDashboard() {
               </div>
             )}
 
-            {activeTab === "limits" && childView && (
+            {tab === "limits" && childView && (
               <div className="tab-page">
                 <LockedPage page="limits" onUnlock={actions.unlock} />
               </div>
             )}
 
-            {activeTab === "limits" && !childView && (
+            {tab === "limits" && !childView && (
               <div className="tab-page">
                 <LimitsPage
                   catalog={catalog}
@@ -383,7 +399,7 @@ function MainDashboard() {
               </div>
             )}
 
-            {activeTab === "activity" && (
+            {tab === "activity" && (
               <div className="tab-page">
                 <ActivityPage
                   viewedAccount={viewing}
@@ -398,13 +414,13 @@ function MainDashboard() {
               </div>
             )}
 
-            {activeTab === "settings" && childView && (
+            {tab === "settings" && childView && (
               <div className="tab-page">
                 <LockedPage page="settings" onUnlock={actions.unlock} />
               </div>
             )}
 
-            {activeTab === "settings" && !childView && (
+            {tab === "settings" && !childView && (
               <div className="tab-page">
                 <SettingsPage
                   statusInfo={statusInfo}
@@ -412,7 +428,7 @@ function MainDashboard() {
                   actions={actions}
                   onSetSetting={handleUpdateSetting}
                   settingPending={(key: string) => pendingSettings[key] ?? false}
-                  onOpenAppDirectory={() => setAppDirectoryOpen(true)}
+                  onOpenApps={() => openApps()}
                   theme={theme}
                   setTheme={setTheme}
                   accounts={accounts}
@@ -447,28 +463,6 @@ function MainDashboard() {
                 busy={actions.busy}
                 onClose={actions.closePinSetup}
                 onSubmit={actions.submitPinSetup}
-              />
-            )}
-            {appDirectoryOpen && (
-              <AppDirectoryDialog
-                catalog={catalog}
-                busy={actions.busy}
-                onClose={() => setAppDirectoryOpen(false)}
-                onCategorize={(appId, appName, primaryId, tagIds) => {
-                  actions.openCategorize(appId, appName, primaryId, tagIds);
-                }}
-              />
-            )}
-            {actions.categorizeTarget !== null && (
-              <CategorizeDialog
-                appName={actions.categorizeTarget.appName}
-                currentPrimaryId={actions.categorizeTarget.primaryId}
-                currentTagIds={actions.categorizeTarget.tagIds}
-                catalog={catalog}
-                busy={actions.busy}
-                onClose={actions.closeCategorize}
-                onCategorize={actions.submitCategorize}
-                onAutoDetect={actions.resetCategorize}
               />
             )}
           </main>

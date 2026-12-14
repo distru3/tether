@@ -1,8 +1,7 @@
 # ADR 0008: Budgets are groups of apps
 
 Date: 2026-12-14
-Status: Accepted. The model, agent and Limits screens are built; the Apps
-view of ADR 0007 part 4 is next.
+Status: Accepted and built, with the Apps view of ADR 0007 part 4.
 
 ## Context
 

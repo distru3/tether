@@ -137,6 +137,7 @@ Implementation: `docs/UI_SPECIFICATION.md` §2a.
 | Limits | Every rule in one place | Done; Schedules and Websites subviews on v2 since 2026-10-09 |
 | Budget editor | Choose which apps count (groups, with exceptions) and for how long, see when it applies | Done; budgets are groups of apps (ADR 0008) |
 | Settings | Short groups, About and help | Done |
+| Apps | Put each app where it belongs; the unsorted ones first | Done (ADR 0007 part 4) |
 | Today | Time left, day strip, budget tiles | Done (Phase 2), with the suggestion from last week |
 | Block screen | Pause and choose | Done, with reasons; borrowing waits on a PIN decision |
 | Timer and tray | Glance | Done (Phase 2): timer palette, tray panel |

@@ -49,6 +49,13 @@ export interface EditorRequest {
     preset: BudgetMembersDto | null;
 }
 
+/** One app to sort: into `primary`, or back to automatic with `null`. */
+export interface AppMove {
+    id: number;
+    name: string;
+    primary: number | null;
+}
+
 /** What the budget editor asks to save. */
 export interface EditorDraft {
     kind: "group" | "total";
@@ -330,50 +337,38 @@ export function useLedgerActions(deps: Deps) {
         return reply;
     }, [lock]);
 
-    const [categorizeTarget, setCategorizeTarget] = useState<{
-        appId: number;
-        appName: string;
-        primaryId: number | null;
-        tagIds: number[];
-    } | null>(null);
-
-    const openCategorize = useCallback(
-        (appId: number, appName: string, primaryId: number | null, tagIds: number[]) => {
-            setCategorizeTarget({ appId, appName, primaryId, tagIds });
-        },
-        [],
-    );
-
-    const closeCategorize = useCallback(() => setCategorizeTarget(null), []);
-
-    const submitCategorize = useCallback(
-        (primaryId: number, tagIds: number[]) => {
-            if (categorizeTarget === null) return;
-            const target = categorizeTarget;
+    /**
+     * Put each app in its category (`primary`), or hand it back to automatic
+     * sorting (`null`). One PIN prompt covers them all (docs/adr/0007).
+     */
+    const sortApps = useCallback(
+        (apps: AppMove[], onDone?: () => void) => {
+            const first = apps[0];
+            if (first === undefined) return;
+            const label =
+                apps.length === 1
+                    ? t("pinGate.recategorize", { app: first.name })
+                    : t("pinGate.recategorizeMany", { count: apps.length });
             runExclusive(() =>
-                guarded(t("pinGate.recategorize", { app: target.appName }), async (pin) => {
-                    await api.categorizeApp(target.appId, primaryId, tagIds, pin);
-                    depsRef.current.notify("success", t("actions.categorized", { app: target.appName }));
+                guarded(label, async (pin) => {
+                    for (const app of apps) {
+                        await api.categorizeApp(app.id, app.primary, [], pin);
+                    }
+                    depsRef.current.notify(
+                        "success",
+                        apps.length === 1 && first.primary === null
+                            ? t("actions.resetAutoDetect", { app: first.name })
+                            : apps.length === 1
+                              ? t("actions.categorized", { app: first.name })
+                              : t("actions.categorizedMany", { count: apps.length }),
+                    );
                     depsRef.current.invalidate();
-                    setCategorizeTarget(null);
+                    onDone?.();
                 }),
             );
         },
-        [categorizeTarget, runExclusive, guarded],
+        [runExclusive, guarded, t],
     );
-
-    const resetCategorize = useCallback(() => {
-        if (categorizeTarget === null) return;
-        const target = categorizeTarget;
-        runExclusive(() =>
-            guarded(t("pinGate.recategorize", { app: target.appName }), async (pin) => {
-                await api.categorizeApp(target.appId, null, [], pin);
-                depsRef.current.notify("info", t("actions.resetAutoDetect", { app: target.appName }));
-                depsRef.current.invalidate();
-                setCategorizeTarget(null);
-            }),
-        );
-    }, [categorizeTarget, runExclusive, guarded]);
 
     const setSetting = useCallback(async (key: string, value: string) => {
         const labelKey = SETTING_LABEL_KEYS[key];
@@ -407,7 +402,6 @@ export function useLedgerActions(deps: Deps) {
         gate,
         gateError,
         pinSetupOpen,
-        categorizeTarget,
         openEditor,
         startNewOrder,
         closeEditor,
@@ -421,9 +415,6 @@ export function useLedgerActions(deps: Deps) {
         openPinSetup,
         closePinSetup,
         submitPinSetup,
-        openCategorize,
-        closeCategorize,
-        submitCategorize,
-        resetCategorize,
+        sortApps,
     };
 }

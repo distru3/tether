@@ -175,10 +175,13 @@ pub(super) fn catalog(ctx: &Ctx, account: AccountId) -> Response {
         (_, _, _, Err(e)) => return error_internal(format!("list pending limits: {e}")),
     };
 
+    let sources = db.classification_sources().unwrap_or_default();
     Response::Catalog(st_ipc::CatalogDto {
         apps: apps
             .into_iter()
             .map(|a| st_ipc::AppDto {
+                classified_by: sources.get(&a.id).cloned().unwrap_or_else(|| "none".into()),
+                publisher: a.publisher,
                 id: a.id,
                 key: a.key.to_db_string(),
                 display_name: a.display_name,

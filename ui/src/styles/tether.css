@@ -2985,3 +2985,59 @@ button.tt-chip[class*="tt-hue-"].tt-chip--on {
 .tt-budget-left-out {
   margin-top: 10px;
 }
+
+/* Apps view (docs/adr/0007, part 4): one row per app, how it was sorted,
+   and the eight groups to move it. */
+.tt-search--wide {
+  flex-basis: 100%;
+  max-width: 420px;
+}
+
+.tt-app-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.tt-app-row {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.tt-app-row:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.tt-app-row-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tt-app-row-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.tt-app-row-fine {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.tt-banner-actions {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.tt-ask .tt-chips {
+  margin-top: 10px;
+}

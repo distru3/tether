@@ -735,6 +735,12 @@ pub struct AppDto {
     #[ts(as = "Vec<i32>")]
     pub tags: Vec<i64>,
     pub user_classified: bool,
+    /// Who makes it, from its version info or the uninstall registry.
+    pub publisher: Option<String>,
+    /// How it was sorted (docs/adr/0007): `user`, `signature` (a known app),
+    /// `path` (a game library folder), `publisher`, `keyword` (a guess from
+    /// its name) or `none` (not sorted).
+    pub classified_by: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

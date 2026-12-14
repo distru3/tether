@@ -181,14 +181,6 @@ body {
 
 /* ---- Limits Panel ---- */
 
-.target-badge {
-  align-self: flex-start;
-  font-size: 10px;
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: var(--radius-xs);
-}
-
 /* ---- Web Filtering Panel ---- */
 
 /* ---- Forms ---- */
@@ -327,99 +319,9 @@ body {
   width: 100%;
 }
 
-.app-picker__trigger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: 10px 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  background-color: var(--bg-input);
-  color: var(--text-primary);
-  font-size: 13.5px;
-  cursor: pointer;
-  text-align: left;
-  gap: 8px;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.app-picker__trigger:focus {
-  border-color: var(--color-focus);
-  outline: none;
-  box-shadow: 0 0 0 2px var(--accent-indigo-subtle, rgba(220, 160, 109, 0.25));
-}
-
-.app-picker__trigger:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.app-picker__dropdown {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  z-index: 200;
-  background: var(--bg-card-elevated);
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  box-shadow: var(--shadow-modal);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  max-height: 290px;
-}
-
 /* ---- Weekday overrides ---- */
 
 /* ---- Tag / Categorize Dialog ---- */
-.tag-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 10px;
-  max-height: 180px;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-
-.tag-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  cursor: pointer;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  padding: 8px 12px;
-  transition: all 0.15s ease;
-}
-
-.tag-item:hover {
-  background: var(--bg-surface-hover);
-  border-color: var(--border-hover);
-}
-
-.tag-item input[type="checkbox"] {
-  cursor: pointer;
-  accent-color: var(--color-accent, #DCA06D);
-  width: 15px;
-  height: 15px;
-}
-
-.tag-item input[type="checkbox"]:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
-
-.tag-item span {
-  user-select: none;
-  color: var(--text-primary);
-  font-weight: 500;
-}
-
 /* ---- Toasts ---- */
 .toasts {
   position: fixed;

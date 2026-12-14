@@ -103,26 +103,8 @@
     "range": "{{from}}–{{to}} of {{total}}"
   },
   "categorize": {
-    "title": "Categorize app",
-    "eyebrow": "App classification",
-    "desc": "Choose the primary category for this app. You can also add tag categories for overlapping budgets (e.g., TikTok as both Short-Form Video and Social Media).",
-    "primary": "Primary category",
-    "autoDetect": "Detect automatically",
-    "tags": "Tag categories (optional)",
-    "saving": "Saving…",
-    "changeCategory": "Change category",
-    "appDirectory": "Application Directory",
-    "searchApps": "Search applications...",
-    "filterAll": "All",
-    "filterCategorized": "Categorized",
-    "filterUncategorized": "Uncategorized",
-    "noAppsFound": "No applications match your search.",
-    "customized": "Customized",
     "appsDetected": "{{count}} applications detected",
-    "uncategorized": "Uncategorized",
-    "userSet": "Set by you",
-    "change": "Change",
-    "directoryDesc": "Every app Tether has seen on this PC. Change an app’s category to move its time into a different budget."
+    "uncategorized": "Uncategorized"
   },
   "limitEditor": {
     "editOrder": "Edit limit",
@@ -198,7 +180,9 @@
     "pinLabel": "PIN",
     "viewAccount": "See {{name}}’s screen time",
     "unwatchAccount": "Stop limits on {{name}}",
-    "unlock": "Unlock for 10 minutes"
+    "unlock": "Unlock for 10 minutes",
+    "recategorizeMany_one": "Move {{count}} app",
+    "recategorizeMany_other": "Move {{count}} apps"
   },
   "pinSetup": {
     "recoveryCodeTitle": "Recovery code",
@@ -242,7 +226,9 @@
     "resetAutoDetect": "{{app}} reset to auto-detect.",
     "settingSaved": "Setting saved.",
     "applied": "Applied.",
-    "takesEffect": "Takes effect {{when}}."
+    "takesEffect": "Takes effect {{when}}.",
+    "categorizedMany_one": "{{count}} app moved.",
+    "categorizedMany_other": "{{count}} apps moved."
   },
   "api": {
     "errors": {
@@ -314,10 +300,10 @@
   "usage": {
     "mostUsed": "Most used",
     "allApps": "All apps",
-    "allAppsHint": "Browse and categorize every app",
+    "allAppsHint": "Every app, and where each belongs",
     "empty": "No app activity recorded yet.",
     "shareOfDay": "{{percent}}% of the day",
-    "changeCategory": "Change category"
+    "changeCategory": "Change where it belongs"
   },
   "titlebar": {
     "minimize": "Minimize",
@@ -432,7 +418,7 @@
     "themeSystem": "Like Windows",
     "apps": "Apps",
     "appDirectory": "Apps on this PC",
-    "appDirectoryHint": "See every app Tether has found and change its category",
+    "appDirectoryHint": "See every app Tether has found and where it belongs",
     "openApps": "Open",
     "showHelp": "Show",
     "hideHelp": "Hide",
@@ -688,5 +674,42 @@
     "apps": "Apps",
     "pickFirst": "Choose kinds of apps above, or add an app.",
     "namePlaceholder": "Named after what it holds"
+  },
+  "apps": {
+    "back": "Back",
+    "title": "Apps",
+    "subtitle": "Put each app where it belongs. Budgets follow these groups.",
+    "search": "Search apps",
+    "needsHome_one": "{{count}} app needs a home",
+    "needsHome_other": "{{count}} apps need a home",
+    "needsHomeHint": "Tether couldn't tell what these are. Most used this week first.",
+    "sorted_one": "Sorted apps ({{count}})",
+    "sorted_other": "Sorted apps ({{count}})",
+    "noMatch": "No apps match.",
+    "noneYet": "No apps yet. They show up here once they're used.",
+    "showMore": "Show {{count}} more",
+    "thisWeek": "{{time}} this week",
+    "unknownPublisher": "Publisher unknown",
+    "looksRight": "Looks right",
+    "groupFor": "Where {{app}} belongs",
+    "moreChoice": "More choices",
+    "lessChoice": "Fewer choices",
+    "category": "Category of {{app}}",
+    "automatic": "Sort automatically",
+    "alsoMove_one": "Move the other app from {{from}} to {{group}} too?",
+    "alsoMove_other": "Move the other {{count}} apps from {{from}} to {{group}} too?",
+    "moveThem": "Move them",
+    "notThem": "No",
+    "why": {
+      "user": "You chose this",
+      "signature": "A known app",
+      "path": "In a game library folder",
+      "publisher": "Published by {{publisher}}",
+      "keyword": "A guess from its name",
+      "none": "Not sorted yet"
+    },
+    "askEyebrow": "What is {{app}}?",
+    "askBody": "Used for {{time}} today. Pick its kind so budgets can count it.",
+    "askSkip": "Skip"
   }
 }

@@ -20,7 +20,8 @@ interface SettingsPageProps {
     actions: Actions;
     onSetSetting: (key: string, value: string) => Promise<void>;
     settingPending: (key: string) => boolean;
-    onOpenAppDirectory: () => void;
+    /** Open the Apps view (docs/adr/0007). */
+    onOpenApps: () => void;
     theme: ThemePreference;
     setTheme: (theme: ThemePreference) => void;
     /** Windows accounts on this PC (docs/adr/0005-per-account-usage.md). */
@@ -107,7 +108,7 @@ export function SettingsPage({
     actions,
     onSetSetting,
     settingPending,
-    onOpenAppDirectory,
+    onOpenApps,
     theme,
     setTheme,
     accounts,
@@ -364,7 +365,7 @@ export function SettingsPage({
                             title={t("settingsPage.appDirectory")}
                             hint={catalog?.apps.length ? t("categorize.appsDetected", { count: catalog.apps.length }) : t("settingsPage.appDirectoryHint")}
                         >
-                            <button type="button" className="tt-btn tt-btn--outline tt-btn--sm" onClick={onOpenAppDirectory}>
+                            <button type="button" className="tt-btn tt-btn--outline tt-btn--sm" onClick={onOpenApps}>
                                 {t("settingsPage.openApps")}
                             </button>
                         </Row>

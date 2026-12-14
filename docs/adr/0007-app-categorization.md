@@ -1,8 +1,8 @@
 # ADR 0007: Better app categorization
 
 Date: 2026-10-15, decided 2026-12-14
-Status: Accepted. Parts 1, 2 and 3 are built; part 4 is next, together
-with budgets as app groups.
+Status: Accepted and built (part 4 together with budgets as app groups,
+ADR 0008).
 
 ## Context
 
@@ -145,8 +145,9 @@ item 3 (budgets as app groups):
 ## Consequences
 
 - Wire and storage changes:
-  - `AppKey` gains a packaged variant;
-  - `DiscoveredAppDto` carries the version-info fields;
+  - Store apps use the existing `AppKey::WindowsAumid`;
+  - the existing `DiscoveredAppDto` carries the version-info name and
+    publisher; `AppDto` gains `publisher` and `classified_by`;
   - migration 0007 adds the source and version columns.
 
   Docs, the IPC catalog and the generated TypeScript update in the same

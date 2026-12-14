@@ -114,26 +114,8 @@
     "hiddenNote_many": "⁨{{count}}⁩ موقعًا آخر في قائمة البالغين المخفية."
   },
   "categorize": {
-    "title": "تصنيف التطبيق",
-    "eyebrow": "تصنيف التطبيقات",
-    "desc": "اختر الفئة الأساسية لهذا التطبيق. يمكنك أيضًا إضافة فئات كعلامات للميزانيات المتداخلة (مثلًا TikTok كفيديو قصير ووسائل تواصل اجتماعي).",
-    "primary": "الفئة الأساسية",
-    "autoDetect": "اكتشاف تلقائي",
-    "tags": "فئات العلامات (اختياري)",
-    "saving": "جاري الحفظ…",
-    "changeCategory": "تغيير الفئة",
-    "appDirectory": "دليل التطبيقات",
-    "searchApps": "البحث في التطبيقات...",
-    "filterAll": "الكل",
-    "filterCategorized": "المصنفة",
-    "filterUncategorized": "غير المصنفة",
-    "noAppsFound": "لم يتم العثور على تطبيقات مطابقة لبحثك.",
-    "customized": "مخصص",
     "appsDetected": "تم اكتشاف {{count}} تطبيقًا",
-    "uncategorized": "غير مصنف",
-    "userSet": "عيّنته أنت",
-    "change": "تغيير",
-    "directoryDesc": "كل التطبيقات التي رصدها Tether على هذا الجهاز. غيّر فئة تطبيق لنقل وقته إلى ميزانية أخرى."
+    "uncategorized": "غير مصنف"
   },
   "limitEditor": {
     "editOrder": "تعديل الحد",
@@ -217,7 +199,13 @@
     "pinLabel": "رمز PIN",
     "viewAccount": "عرض وقت شاشة {{name}}",
     "unwatchAccount": "إيقاف الحدود على {{name}}",
-    "unlock": "فتح القفل لمدة 10 دقائق"
+    "unlock": "فتح القفل لمدة 10 دقائق",
+    "recategorizeMany_zero": "لا تطبيقات للنقل",
+    "recategorizeMany_one": "نقل تطبيق واحد",
+    "recategorizeMany_two": "نقل تطبيقين",
+    "recategorizeMany_few": "نقل ⁨{{count}}⁩ تطبيقات",
+    "recategorizeMany_many": "نقل ⁨{{count}}⁩ تطبيقًا",
+    "recategorizeMany_other": "نقل ⁨{{count}}⁩ تطبيق"
   },
   "pinSetup": {
     "recoveryCodeTitle": "رمز الاسترداد",
@@ -261,7 +249,13 @@
     "resetAutoDetect": "تمت إعادة {{app}} إلى الكشف التلقائي.",
     "settingSaved": "تم حفظ الإعداد.",
     "applied": "تم التطبيق.",
-    "takesEffect": "يسري {{when}}."
+    "takesEffect": "يسري {{when}}.",
+    "categorizedMany_zero": "لم يُنقل أي تطبيق.",
+    "categorizedMany_one": "نُقل تطبيق واحد.",
+    "categorizedMany_two": "نُقل تطبيقان.",
+    "categorizedMany_few": "نُقلت ⁨{{count}}⁩ تطبيقات.",
+    "categorizedMany_many": "نُقل ⁨{{count}}⁩ تطبيقًا.",
+    "categorizedMany_other": "نُقل ⁨{{count}}⁩ تطبيق."
   },
   "api": {
     "errors": {
@@ -333,10 +327,10 @@
   "usage": {
     "mostUsed": "الأكثر استخداماً",
     "allApps": "كل التطبيقات",
-    "allAppsHint": "تصفح كل التطبيقات وصنّفها",
+    "allAppsHint": "كل التطبيقات وأين ينتمي كل منها",
     "empty": "لم يُسجَّل أي نشاط للتطبيقات بعد.",
     "shareOfDay": "⁨{{percent}}%⁩ من اليوم",
-    "changeCategory": "تغيير التصنيف"
+    "changeCategory": "غيّر مكانه"
   },
   "titlebar": {
     "minimize": "تصغير",
@@ -459,7 +453,7 @@
     "themeSystem": "مثل Windows",
     "apps": "التطبيقات",
     "appDirectory": "التطبيقات على هذا الجهاز",
-    "appDirectoryHint": "اعرض كل تطبيق وجده Tether وغيّر فئته",
+    "appDirectoryHint": "اعرض كل تطبيق وجده Tether وأين ينتمي",
     "openApps": "فتح",
     "showHelp": "إظهار",
     "hideHelp": "إخفاء",
@@ -751,5 +745,54 @@
     "apps": "التطبيقات",
     "pickFirst": "اختر أنواع التطبيقات أعلاه، أو أضف تطبيقًا.",
     "namePlaceholder": "يُسمّى بما يحتويه"
+  },
+  "apps": {
+    "back": "رجوع",
+    "title": "التطبيقات",
+    "subtitle": "ضع كل تطبيق في مكانه. الميزانيات تتبع هذه المجموعات.",
+    "search": "ابحث في التطبيقات",
+    "needsHome_zero": "لا تطبيقات بلا مكان",
+    "needsHome_one": "تطبيق واحد بلا مكان",
+    "needsHome_two": "تطبيقان بلا مكان",
+    "needsHome_few": "⁨{{count}}⁩ تطبيقات بلا مكان",
+    "needsHome_many": "⁨{{count}}⁩ تطبيقًا بلا مكان",
+    "needsHome_other": "⁨{{count}}⁩ تطبيق بلا مكان",
+    "needsHomeHint": "لم يعرف Tether ما هذه التطبيقات. الأكثر استخدامًا هذا الأسبوع أولًا.",
+    "sorted_zero": "التطبيقات المصنفة (⁨{{count}}⁩)",
+    "sorted_one": "التطبيقات المصنفة (⁨{{count}}⁩)",
+    "sorted_two": "التطبيقات المصنفة (⁨{{count}}⁩)",
+    "sorted_few": "التطبيقات المصنفة (⁨{{count}}⁩)",
+    "sorted_many": "التطبيقات المصنفة (⁨{{count}}⁩)",
+    "sorted_other": "التطبيقات المصنفة (⁨{{count}}⁩)",
+    "noMatch": "لا تطبيقات مطابقة.",
+    "noneYet": "لا تطبيقات بعد. تظهر هنا بمجرد استخدامها.",
+    "showMore": "عرض ⁨{{count}}⁩ أخرى",
+    "thisWeek": "⁨{{time}}⁩ هذا الأسبوع",
+    "unknownPublisher": "الناشر غير معروف",
+    "looksRight": "صحيح",
+    "groupFor": "أين ينتمي ⁨{{app}}⁩",
+    "moreChoice": "خيارات أكثر",
+    "lessChoice": "خيارات أقل",
+    "category": "فئة ⁨{{app}}⁩",
+    "automatic": "صنّف تلقائيًا",
+    "alsoMove_zero": "نقل التطبيقات الأخرى من ⁨{{from}}⁩ إلى ⁨{{group}}⁩ أيضًا؟",
+    "alsoMove_one": "نقل التطبيق الآخر من ⁨{{from}}⁩ إلى ⁨{{group}}⁩ أيضًا؟",
+    "alsoMove_two": "نقل التطبيقين الآخرين من ⁨{{from}}⁩ إلى ⁨{{group}}⁩ أيضًا؟",
+    "alsoMove_few": "نقل التطبيقات الـ⁨{{count}}⁩ الأخرى من ⁨{{from}}⁩ إلى ⁨{{group}}⁩ أيضًا؟",
+    "alsoMove_many": "نقل الـ⁨{{count}}⁩ تطبيقًا الأخرى من ⁨{{from}}⁩ إلى ⁨{{group}}⁩ أيضًا؟",
+    "alsoMove_other": "نقل الـ⁨{{count}}⁩ تطبيق الأخرى من ⁨{{from}}⁩ إلى ⁨{{group}}⁩ أيضًا؟",
+    "moveThem": "انقلها",
+    "notThem": "لا",
+    "why": {
+      "user": "أنت اخترت هذا",
+      "signature": "تطبيق معروف",
+      "path": "في مجلد مكتبة ألعاب",
+      "publisher": "من نشر ⁨{{publisher}}⁩",
+      "keyword": "تخمين من اسمه",
+      "none": "لم يُصنَّف بعد"
+    },
+    "askEyebrow": "ما هو ⁨{{app}}⁩؟",
+    "askBody": "استُخدم لمدة ⁨{{time}}⁩ اليوم. اختر نوعه لتحتسبه الميزانيات.",
+    "askSkip": "تخطٍّ"
   }
 }

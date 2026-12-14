@@ -1,7 +1,9 @@
-import { NO_MEMBERS } from "../budgets";
+import { appToAsk, askedApps, categoryForGroup, markAsked } from "../appsModel";
+import { GROUPS, groupLabel, NO_MEMBERS, type GroupSlug } from "../budgets";
+import type { AppDto } from "../types/generated/AppDto";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Lightbulb, Moon, Pencil, ShieldCheck, ShieldOff } from "lucide-react";
+import { HelpCircle, Lightbulb, Moon, Pencil, ShieldCheck, ShieldOff } from "lucide-react";
 import { listManualBlocks } from "../api";
 import { hueLabel, type BudgetHue } from "../budgetHue";
 import { isHiddenDomain } from "../domains";
@@ -169,6 +171,20 @@ export function TodayPage({
                         )}
                     </section>
                 )
+            )}
+
+            {!locked && isViewingToday && (
+                <AskCard
+                    summary={summary}
+                    catalog={catalog}
+                    busy={actions.busy}
+                    onAnswer={(app, group) => {
+                        const primary = categoryForGroup(app, group, catalog);
+                        if (primary !== null) {
+                            actions.sortApps([{ id: app.id, name: app.display_name, primary }], () => markAsked(app.id));
+                        }
+                    }}
+                />
             )}
 
             {!locked && isViewingToday && budgets.length + (total ? 1 : 0) > 0 && (
@@ -467,6 +483,62 @@ function Suggestion({
                 </button>
                 <button type="button" className="tt-btn tt-btn--primary" onClick={() => onAdd(suggestion.appId)}>
                     {t("today.suggestAdd")}
+                </button>
+            </div>
+        </section>
+    );
+}
+
+/**
+ * "What is Foo?": the most used unsorted app past 30 minutes today, with the
+ * eight groups (docs/adr/0007, part 4). Gone for that app once answered or
+ * skipped.
+ */
+function AskCard({
+    summary,
+    catalog,
+    busy,
+    onAnswer,
+}: {
+    summary: DaySummaryDto | null;
+    catalog: CatalogDto | null;
+    busy: boolean;
+    onAnswer: (app: AppDto, group: GroupSlug) => void;
+}) {
+    const { t } = useTranslation();
+    const [asked, setAsked] = useState(askedApps);
+    const app = appToAsk(summary, catalog, asked);
+    if (!app) return null;
+    const used = summary?.apps.find((r) => r.id === app.id)?.seconds ?? 0;
+    const skip = () => {
+        markAsked(app.id);
+        setAsked(askedApps());
+    };
+    return (
+        <section className="tt-card tt-suggest tt-ask" aria-labelledby="today-ask">
+            <span className="tt-today-card-icon tt-today-card-icon--plum" aria-hidden="true">
+                <HelpCircle size={20} />
+            </span>
+            <div className="tt-suggest-text">
+                <h2 id="today-ask" className="tt-suggest-eyebrow">{t("apps.askEyebrow", { app: app.display_name })}</h2>
+                <p>{t("apps.askBody", { time: formatDuration(used) })}</p>
+                <div className="tt-chips" role="group" aria-label={t("apps.groupFor", { app: app.display_name })}>
+                    {GROUPS.map((g) => (
+                        <button
+                            key={g}
+                            type="button"
+                            className={`tt-chip tt-chip--sm tt-hue-${g}`}
+                            disabled={busy}
+                            onClick={() => onAnswer(app, g)}
+                        >
+                            {groupLabel(g)}
+                        </button>
+                    ))}
+                </div>
+            </div>
+            <div className="tt-suggest-actions">
+                <button type="button" className="tt-btn tt-btn--outline" onClick={skip}>
+                    {t("apps.askSkip")}
                 </button>
             </div>
         </section>

@@ -311,6 +311,13 @@ impl Db {
     }
 
     /// How an app got its category (`classified_by`).
+    /// How every app was sorted (`apps.classified_by`), by app id.
+    pub fn classification_sources(&self) -> Result<std::collections::HashMap<i64, String>> {
+        let mut stmt = self.conn.prepare("SELECT id, classified_by FROM apps")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     pub fn classified_by(&self, app_id: i64) -> Result<String> {
         self.conn
             .query_row(
