@@ -87,6 +87,10 @@ cd ui && npm run tauri dev
 #             crate also needs empty ui/src-tauri/bin/screentime-{agent,session}.exe)
 #   tests:   cargo test --workspace --target x86_64-pc-windows-gnu
 #            with CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine (apt: wine64 mingw-w64)
+#            Wine aborts with "free(): invalid pointer" unless /run/user/$(id -u)
+#            exists (mkdir -p it, mode 700). Wine lacks GetApplicationUserModelId,
+#            so st-enforce-win's a_packaged_app_that_is_not_running_has_no_processes
+#            aborts there (it passes on Windows): add `-- --skip a_packaged_app`.
 # The Linux-native build of the agent/session is not maintained (out of scope).
 # Everywhere (CI included), the Tauri crate's build script needs
 # ui/src-tauri/bin/screentime-{agent,session}.exe to exist (git-ignored);
