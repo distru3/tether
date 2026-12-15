@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance and mandatory operational rules for AI agents working in this repository. Updated and verified on **2026-10-03**.
+Guidance and mandatory operational rules for AI agents working in this repository. Updated and verified on **2026-10-11**.
 
 ---
 
@@ -54,7 +54,8 @@ Violating these rules causes irreversible loss of user work and is strictly proh
    - Tauri Commands: Always check `ui/src-tauri/src/lib.rs` and verify registration in `tauri::generate_handler![]`.
    - UI Design & Classes: Always reference `docs/DESIGN_SYSTEM.md` (the v2 design contract: palette, type, components, voice), `docs/UI_SPECIFICATION.md`, `ui/src/styles/redesign.css` (theme tokens) and `ui/src/styles/tether.css` (`tt-` components of the v2 screens).
 3. **Reference On-Demand Documentation**:
-   - Full Architecture & Data Flows: [`docs/SYSTEM_MAP.md`](docs/SYSTEM_MAP.md)
+   - Architecture & Data Flows: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+   - What is and isn't enforced: [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md)
    - UI Redesign & Component Trees: [`docs/UI_SPECIFICATION.md`](docs/UI_SPECIFICATION.md)
    - Design System (v2): [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md)
    - IPC Contracts & Tauri Bridge: [`docs/IPC_CATALOG.md`](docs/IPC_CATALOG.md)
@@ -86,13 +87,17 @@ cd ui && npm run tauri dev
 #             crate also needs empty ui/src-tauri/bin/screentime-{agent,session}.exe)
 #   tests:   cargo test --workspace --target x86_64-pc-windows-gnu
 #            with CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine (apt: wine64 mingw-w64)
+#            Wine aborts with "free(): invalid pointer" unless /run/user/$(id -u)
+#            exists (mkdir -p it, mode 700). Wine lacks GetApplicationUserModelId,
+#            so st-enforce-win's a_packaged_app_that_is_not_running_has_no_processes
+#            aborts there (it passes on Windows): add `-- --skip a_packaged_app`.
 # The Linux-native build of the agent/session is not maintained (out of scope).
 # Everywhere (CI included), the Tauri crate's build script needs
 # ui/src-tauri/bin/screentime-{agent,session}.exe to exist (git-ignored);
 # CI creates empty placeholders, real builds copy them in (packaging/build-installer.ps1).
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings   # zero-warning policy enforced
-cargo test --workspace                                   # ~190 tests
+cargo test --workspace                                   # ~320 tests
 
 # Single crate / single test
 cargo test -p st-agent
@@ -117,9 +122,10 @@ CLI extras: `screentime-agent --service|--install|--uninstall` (SCM mode; instal
 
 - **`st-core` is pure domain logic**: **No OS APIs, no wall-clock reads, no SQL**. Time comes from an injected `Clock` (`TestClock` in tests); OS surface = four traits in `core::platform`.
 - **Enforcement is fail-closed across restarts**: Blocks persist end-of-local-day expiries (`DayKey::end_utc`); startup never wipes blocks; expiry thaw happens per tick. The enforcer evaluates only the currently-focused app (fresh ≤30s session reports). The service relaunches a session helper that stops reporting (`agent/src/supervisor.rs`, ADR 0003); keep the helper panic-free, since release builds abort on panic.
-- **Anti-impulse cooldown asymmetry**: Loosening *minutes* queues into `pending_limits` (+24h default); **removing or disabling a limit applies instantly** by owner decision.
+- **Anti-impulse cooldown asymmetry**: Loosening *minutes* queues into `pending_limits` (+24h default) in "Me" mode; with `profile = guardian` and a PIN set it applies instantly, the PIN being the safeguard (ADR 0006). **Removing or disabling a limit applies instantly** by owner decision.
 - **`ui/src-tauri` is a pure IPC adapter**: It serializes `st-ipc` DTOs verbatim (**snake_case wire format**) and returns structured `{code, message}` errors — no business logic there.
 - **One authorization gate**: every IPC request passes `crates/agent/src/ipc_server/auth.rs` before dispatch. Anything that loosens enforcement needs the PIN there (not in individual handlers); `SetSetting` accepts only `st_core::settings::SettingKey` keys. New loosening requests MUST add a rule in `authorize` plus a test.
+- **Usage is per Windows account** (ADR 0005): the agent reads each connection's account from the peer's process token, never from the request. Usage, blocks, overrides and block reasons carry an `account_id`; budgets, schedules, websites and settings are shared. Only *watched* accounts are ever blocked; unwatching one and reading another account's history need the PIN.
 - **Pipe peers are verified**: `ReportUsage`/`RegisterDiscoveredApps` are only accepted from Tether's own session helper, and the overlay bridge checks both ends (`st_win32::peer_is_trusted`).
 - **"Today" is the agent's day**: the UI mirrors `day_start_minutes` (`format.ts` `setDayStartMinutes`) so its day keys match how the agent buckets usage.
 - **The block overlay is a Tauri webview window driven by the session helper**: `BlockOverlay.tsx` in an always-on-top `overlay` window, positioned by `ui/src-tauri/src/overlay_bridge.rs`. The session re-sends `Show` every 2 s while a block holds (`crates/session/src/overlay.rs`), so a closed or hidden overlay, or a restarted UI, self-heals; it relaunches the UI if it is not running. Both ends verify the other is a genuine Tether binary (`st_win32::peer_is_trusted`). Quit hides the overlay only once the app actually closed. There is no keyboard hook.
@@ -130,6 +136,7 @@ CLI extras: `screentime-agent --service|--install|--uninstall` (SCM mode; instal
 
 ## 7. Mandatory Documentation Updates (Context Preservation)
 
-- **Continuous Documentation**: Each new feature, architectural adjustment, styling overhaul, or bugfix **must be recorded in the relevant document in `docs/`** (e.g. `docs/UI_SPECIFICATION.md`, `docs/SYSTEM_MAP.md`, `docs/ARCHITECTURE.md`, or dedicated architecture decision records in `docs/adr/`).
+- **Continuous Documentation**: Each new feature, architectural adjustment, styling overhaul, or bugfix **must be recorded in the relevant document in `docs/`** (`docs/ARCHITECTURE.md`, `docs/UI_SPECIFICATION.md`, `docs/IPC_CATALOG.md`, `docs/THREAT_MODEL.md`, `docs/DESIGN_SYSTEM.md`, or a decision record in `docs/adr/`).
+- **Docs describe the current state only.** Update or delete what a change makes untrue, in the same change; do not append dated changelog sections ("Phase 2", "polish pass") — history belongs in commit messages and ADRs. Plans and designs that aren't built yet go in an ADR, never in the present tense in ARCHITECTURE or UI_SPECIFICATION. The same goes for code comments: no notes about removed designs or old milestones.
 - **Context Preservation**: Agents must never leave the repository's documentation stale after modifying code or UI structures. Every session must leave behind an updated, truthful record of changes made, ensuring zero loss of operational context across agent turns.
 

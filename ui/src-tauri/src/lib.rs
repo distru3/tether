@@ -112,9 +112,15 @@ fn get_status() -> CmdResult<st_ipc::StatusDto> {
 
 /// Dashboard payload for one local day, fetched from the agent.
 #[tauri::command]
-fn get_day_summary(day: i32) -> CmdResult<st_ipc::DaySummaryDto> {
+fn get_day_summary(
+    day: i32,
+    account_id: Option<i64>,
+    pin: Option<String>,
+) -> CmdResult<st_ipc::DaySummaryDto> {
     match ipc_client::request(st_ipc::Request::DaySummary {
         day: st_core::daykey::DayKey(day),
+        account_id,
+        pin,
     }) {
         Ok(Response::DaySummary(dto)) => Ok(dto),
         Ok(Response::Error { code, message }) => Err(error_from(code, message)),
@@ -126,9 +132,15 @@ fn get_day_summary(day: i32) -> CmdResult<st_ipc::DaySummaryDto> {
 /// Weekly dashboard payload: the 7 local days ending at `endDay` (inclusive)
 /// plus the previous week's total, fetched from the agent.
 #[tauri::command]
-fn get_weekly_summary(end_day: i32) -> CmdResult<st_ipc::WeeklySummaryDto> {
+fn get_weekly_summary(
+    end_day: i32,
+    account_id: Option<i64>,
+    pin: Option<String>,
+) -> CmdResult<st_ipc::WeeklySummaryDto> {
     match ipc_client::request(st_ipc::Request::WeeklySummary {
         end_day: st_core::daykey::DayKey(end_day),
+        account_id,
+        pin,
     }) {
         Ok(Response::WeeklySummary(dto)) => Ok(dto),
         Ok(Response::Error { code, message }) => Err(error_from(code, message)),
@@ -210,6 +222,21 @@ fn remove_pin(credential: String) -> CmdResult<()> {
     }
 }
 
+/// The wire format is a fixed Monday-first 7-slot array. The host stays
+/// dumb: exactly seven elements or the request is refused before any IPC
+/// traffic — no padding, no truncation.
+fn seven_days(weekday_minutes: Vec<Option<u32>>) -> CmdResult<[Option<u32>; 7]> {
+    weekday_minutes
+        .try_into()
+        .map_err(|received: Vec<Option<u32>>| CommandError {
+            code: "bad_request".into(),
+            message: format!(
+                "weekday_minutes must be a 7-element array, got {}",
+                received.len()
+            ),
+        })
+}
+
 #[tauri::command]
 fn set_limit(
     target: st_ipc::LimitTargetDto,
@@ -218,26 +245,55 @@ fn set_limit(
     enabled: bool,
     pin: String,
 ) -> CmdResult<String> {
-    // The wire format is a fixed Monday-first 7-slot array. The host stays
-    // dumb: exactly seven elements or the request is refused before any IPC
-    // traffic — no padding, no truncation.
-    let weekday_minutes: [Option<u32>; 7] = match weekday_minutes.try_into() {
-        Ok(array) => array,
-        Err(received) => {
-            return Err(CommandError {
-                code: "bad_request".into(),
-                message: format!(
-                    "weekday_minutes must be a 7-element array, got {}",
-                    received.len()
-                ),
-            });
-        }
-    };
+    let weekday_minutes = seven_days(weekday_minutes)?;
     match ipc_client::request(st_ipc::Request::SetLimit {
         target,
         default_minutes,
         weekday_minutes,
         enabled,
+        pin,
+    }) {
+        Ok(Response::Accepted { effective_utc, .. }) => Ok(effective_utc),
+        Ok(Response::Error { code, message }) => Err(error_from(code, message)),
+        Ok(_) => Err(CommandError::unexpected()),
+        Err(e) => Err(CommandError::unreachable(e)),
+    }
+}
+
+#[tauri::command]
+fn create_budget(
+    name: Option<String>,
+    members: st_ipc::BudgetMembersDto,
+    default_minutes: u32,
+    weekday_minutes: Vec<Option<u32>>,
+    pin: String,
+) -> CmdResult<String> {
+    let weekday_minutes = seven_days(weekday_minutes)?;
+    match ipc_client::request(st_ipc::Request::CreateBudget {
+        name,
+        members,
+        default_minutes,
+        weekday_minutes,
+        pin,
+    }) {
+        Ok(Response::Accepted { effective_utc, .. }) => Ok(effective_utc),
+        Ok(Response::Error { code, message }) => Err(error_from(code, message)),
+        Ok(_) => Err(CommandError::unexpected()),
+        Err(e) => Err(CommandError::unreachable(e)),
+    }
+}
+
+#[tauri::command]
+fn set_budget_apps(
+    group_id: i64,
+    name: Option<String>,
+    members: st_ipc::BudgetMembersDto,
+    pin: String,
+) -> CmdResult<String> {
+    match ipc_client::request(st_ipc::Request::SetBudgetApps {
+        group_id,
+        name,
+        members,
         pin,
     }) {
         Ok(Response::Accepted { effective_utc, .. }) => Ok(effective_utc),
@@ -268,11 +324,32 @@ fn delete_limit(target: st_ipc::LimitTargetDto, pin: String) -> CmdResult<String
 }
 
 #[tauri::command]
-fn grant_override(target: st_ipc::LimitTargetDto, seconds: i64, pin: String) -> CmdResult<()> {
+fn extend_app(app_id: i64, seconds: i64, pin: String, account_id: Option<i64>) -> CmdResult<()> {
+    match ipc_client::request(st_ipc::Request::ExtendApp {
+        app_id,
+        seconds,
+        pin,
+        account_id,
+    }) {
+        Ok(Response::Accepted { .. }) => Ok(()),
+        Ok(Response::Error { code, message }) => Err(error_from(code, message)),
+        Ok(_) => Err(CommandError::unexpected()),
+        Err(e) => Err(CommandError::unreachable(e)),
+    }
+}
+
+#[tauri::command]
+fn grant_override(
+    target: st_ipc::LimitTargetDto,
+    seconds: i64,
+    pin: String,
+    account_id: Option<i64>,
+) -> CmdResult<()> {
     match ipc_client::request(st_ipc::Request::GrantOverride {
         target,
         seconds,
         pin,
+        account_id,
     }) {
         Ok(Response::Accepted { .. }) => Ok(()),
         Ok(Response::Error { code, message }) => Err(error_from(code, message)),
@@ -372,11 +449,44 @@ fn record_block_reason(app_id: i64, reason: String) -> CmdResult<()> {
 }
 
 /// Counts of block-screen reasons between two day keys (inclusive).
+/// Every Windows account Tether has met (docs/adr/0005-per-account-usage.md).
 #[tauri::command]
-fn block_reasons(from_day: i32, to_day: i32) -> CmdResult<st_ipc::BlockReasonsDto> {
+fn list_accounts() -> CmdResult<st_ipc::AccountsDto> {
+    match ipc_client::request(st_ipc::Request::ListAccounts) {
+        Ok(Response::Accounts(dto)) => Ok(dto),
+        Ok(Response::Error { code, message }) => Err(error_from(code, message)),
+        Ok(_) => Err(CommandError::unexpected()),
+        Err(e) => Err(CommandError::unreachable(e)),
+    }
+}
+
+/// Watch an account or stop watching it; stopping needs the PIN.
+#[tauri::command]
+fn set_account_supervised(account_id: i64, supervised: bool, pin: Option<String>) -> CmdResult<()> {
+    match ipc_client::request(st_ipc::Request::SetAccountSupervised {
+        account_id,
+        supervised,
+        pin,
+    }) {
+        Ok(Response::Accepted { .. }) => Ok(()),
+        Ok(Response::Error { code, message }) => Err(error_from(code, message)),
+        Ok(_) => Err(CommandError::unexpected()),
+        Err(e) => Err(CommandError::unreachable(e)),
+    }
+}
+
+#[tauri::command]
+fn block_reasons(
+    from_day: i32,
+    to_day: i32,
+    account_id: Option<i64>,
+    pin: Option<String>,
+) -> CmdResult<st_ipc::BlockReasonsDto> {
     let request = st_ipc::Request::BlockReasons {
         from_day: st_core::daykey::DayKey(from_day),
         to_day: st_core::daykey::DayKey(to_day),
+        account_id,
+        pin,
     };
     match ipc_client::request(request) {
         Ok(Response::BlockReasons(dto)) => Ok(dto),
@@ -571,6 +681,8 @@ pub fn run() {
         }))
         .invoke_handler(tauri::generate_handler![
             get_status,
+            list_accounts,
+            set_account_supervised,
             get_day_summary,
             get_weekly_summary,
             get_catalog,
@@ -580,9 +692,12 @@ pub fn run() {
             verify_pin,
             set_setting,
             set_limit,
+            create_budget,
+            set_budget_apps,
             cancel_pending_limit,
             delete_limit,
             grant_override,
+            extend_app,
             categorize,
             list_manual_blocks,
             add_manual_block,

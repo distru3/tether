@@ -102,6 +102,10 @@ impl Db {
         let now_s = now.to_rfc3339();
         let key_s = key.to_db_string();
 
+        // A name that is only the file name ("chrome.exe", what usage
+        // reports carry) never replaces a real one found by discovery.
+        let name_is_file = is_file_name(key, display_name);
+
         // 1. If exact app_key exists, update and return
         if let Some(existing_id) = self
             .conn
@@ -113,8 +117,11 @@ impl Db {
             .optional()?
         {
             self.conn.execute(
-                "UPDATE apps SET last_seen_utc = ?2, display_name = ?3 WHERE id = ?1",
-                params![existing_id, now_s, display_name],
+                "UPDATE apps SET last_seen_utc = ?2,
+                     display_name = CASE WHEN ?4 THEN display_name ELSE ?3 END,
+                     publisher = COALESCE(publisher, ?5)
+                 WHERE id = ?1",
+                params![existing_id, now_s, display_name, name_is_file, publisher],
             )?;
             return Ok(existing_id);
         }
@@ -147,8 +154,7 @@ impl Db {
                   first_seen_utc, last_seen_utc)
              VALUES (?1, ?2, ?3, ?4, ?5, ?5)
              ON CONFLICT(app_key) DO UPDATE SET
-                 last_seen_utc = excluded.last_seen_utc,
-                 display_name  = excluded.display_name
+                 last_seen_utc = excluded.last_seen_utc
              RETURNING id",
             params![key_s, display_name, publisher, default_category, now_s],
             |row| row.get(0),
@@ -182,6 +188,9 @@ impl Db {
             .ok_or_else(|| StorageError::AppNotFound(app_id))
     }
 
+    /// Set an app's categories. `by_user` marks a person's choice, which the
+    /// classifier never changes again; `false` hands the app back to the
+    /// classifier, which sorts it again on the next start.
     pub fn set_app_categories(
         &mut self,
         app_id: i64,
@@ -191,7 +200,10 @@ impl Db {
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute(
-            "UPDATE apps SET primary_category_id = ?2, user_classified = ?3 WHERE id = ?1",
+            "UPDATE apps SET primary_category_id = ?2, user_classified = ?3,
+                 classified_by = CASE WHEN ?3 THEN 'user' ELSE 'none' END,
+                 classifier_version = NULL
+             WHERE id = ?1",
             params![app_id, primary, by_user as i64],
         )?;
         tx.execute("DELETE FROM app_tags WHERE app_id = ?1", params![app_id])?;
@@ -206,6 +218,115 @@ impl Db {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Record the classifier's placement of an app a person has not sorted:
+    /// categories, which rule matched, and the app list's version. A
+    /// `display_name` from the app list replaces whatever name the app had
+    /// (the list names apps whose own name is unhelpful, such as a game run
+    /// by `javaw.exe`). Does nothing for an app a person sorted.
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_classification(
+        &mut self,
+        app_id: i64,
+        primary: CategoryId,
+        tags: &[CategoryId],
+        source: &str,
+        version: &str,
+        display_name: Option<&str>,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let row: Option<bool> = tx
+            .query_row(
+                "SELECT user_classified FROM apps WHERE id = ?1",
+                params![app_id],
+                |r| Ok(r.get::<_, i64>(0)? != 0),
+            )
+            .optional()?;
+        let Some(by_user) = row else {
+            return Err(StorageError::AppNotFound(app_id));
+        };
+        if by_user {
+            return Ok(());
+        }
+        tx.execute(
+            "UPDATE apps SET primary_category_id = ?2, classified_by = ?3,
+                 classifier_version = ?4, display_name = COALESCE(?5, display_name)
+             WHERE id = ?1",
+            params![app_id, primary, source, version, display_name],
+        )?;
+        tx.execute("DELETE FROM app_tags WHERE app_id = ?1", params![app_id])?;
+        {
+            let mut stmt =
+                tx.prepare("INSERT OR IGNORE INTO app_tags (app_id, category_id) VALUES (?1, ?2)")?;
+            for tag in tags {
+                if *tag != primary {
+                    stmt.execute(params![app_id, tag])?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Note that the classifier looked at an app and found nothing, so it
+    /// is not asked again until the app list changes.
+    pub fn mark_unclassified(&self, app_id: i64, version: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE apps SET classified_by = 'none', classifier_version = ?2
+             WHERE id = ?1 AND user_classified = 0",
+            params![app_id, version],
+        )?;
+        Ok(())
+    }
+
+    /// Apps a person has not sorted that the classifier has not seen with
+    /// this app list version: what to sort again after an upgrade.
+    pub fn apps_to_classify(&self, version: &str) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM apps
+             WHERE user_classified = 0
+               AND (classifier_version IS NULL OR classifier_version != ?1)
+             ORDER BY id",
+        )?;
+        let ids = stmt
+            .query_map(params![version], |r| r.get(0))?
+            .collect::<std::result::Result<Vec<i64>, _>>()?;
+        Ok(ids)
+    }
+
+    /// Whether the classifier should look at an app: not sorted by a person,
+    /// and not yet seen with this app list version.
+    pub fn needs_classification(&self, app_id: i64, version: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT 1 FROM apps WHERE id = ?1 AND user_classified = 0
+                   AND (classifier_version IS NULL OR classifier_version != ?2)",
+                params![app_id, version],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+
+    /// How an app got its category (`classified_by`).
+    /// How every app was sorted (`apps.classified_by`), by app id.
+    pub fn classification_sources(&self) -> Result<std::collections::HashMap<i64, String>> {
+        let mut stmt = self.conn.prepare("SELECT id, classified_by FROM apps")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn classified_by(&self, app_id: i64) -> Result<String> {
+        self.conn
+            .query_row(
+                "SELECT classified_by FROM apps WHERE id = ?1",
+                params![app_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(StorageError::AppNotFound(app_id))
     }
 
     /// All apps known to the system, with their current classification.
@@ -364,6 +485,14 @@ impl Db {
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
     }
+}
+
+/// Whether `name` is only the app's file name ("chrome.exe" or "chrome"),
+/// as opposed to a real name from the app itself or from discovery.
+fn is_file_name(key: &AppKey, name: &str) -> bool {
+    let file = key.basename();
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _ext)| stem);
+    name.trim().is_empty() || name.eq_ignore_ascii_case(file) || name.eq_ignore_ascii_case(stem)
 }
 
 #[cfg(test)]
@@ -528,11 +657,7 @@ mod tests {
                 assert_eq!(subject_from_row(st, sid), Some(subject));
             }
         }
-        for target in [
-            LimitTarget::App(3),
-            LimitTarget::Category(4),
-            LimitTarget::Total,
-        ] {
+        for target in [LimitTarget::Group(3), LimitTarget::Total] {
             let (tt, tid) = target_to_row(&target);
             assert_eq!(row_to_target(tt, tid), Some(target));
         }

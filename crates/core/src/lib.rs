@@ -14,9 +14,11 @@
 //! crates and a CI job, and nothing in here changes.
 
 pub mod category;
+pub mod classify;
 pub mod clock;
 pub mod daykey;
 pub mod games;
+pub mod hosted;
 pub mod limits;
 pub mod model;
 pub mod pin;

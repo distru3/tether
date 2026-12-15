@@ -1,42 +1,47 @@
 //! Win32 foreground-window and idle detection.
 //!
-//! # Verification status
+//! Media playback counts as presence: input-idle time is ignored while an
+//! audio session is active (see `Win32IdleMonitor`), so watching a film is not
+//! scored as idle.
 //!
-//! This is the M0 spike target. The API choices below are deliberate, but the
-//! exact `windows` crate signatures shift between minor versions, so treat the
-//! first `cargo build` as part of the spike rather than a formality.
+//! Store apps whose window belongs to `ApplicationFrameHost.exe` are keyed by
+//! the hosted app's Application User Model ID ([`AppKey::WindowsAumid`]):
+//! the host's child window owned by another process is the app itself.
+//! A generic host (`javaw.exe`, `python.exe`) is keyed by the jar, script or
+//! game folder on its command line, and a launcher's helper
+//! (`steamwebhelper.exe`) by the program that started it (`st_core::hosted`).
 //!
-//! # Known gaps, tracked for M0/M1
+//! # Known gaps
 //!
-//! * **Packaged (UWP/Store) apps.** Their foreground window belongs to
-//!   `ApplicationFrameHost.exe`, so every Store app currently reports as that
-//!   single host process. Fixing it means enumerating child windows to find the
-//!   one whose owning process differs from the host, then reading its
-//!   Application User Model ID. Until then, Store apps are lumped together.
+//! * **A Store app that is starting or suspended** has no hosted child window
+//!   yet, so for that moment it reports as `ApplicationFrameHost.exe`.
 //! * **Session lock.** Detected only indirectly here (the foreground window
 //!   becomes `LogonUI.exe` or nothing). The real fix is subscribing to
 //!   `WTSRegisterSessionNotification` in the session helper and pushing an
 //!   explicit lock event.
-//! * **Media playback.** A user watching a two-hour film generates no input and
-//!   will be scored as idle. Needs an audio-session check before shipping.
 
+use std::collections::HashMap;
 use std::mem::size_of;
 
+use st_core::classify::pick_display_name;
+use st_core::hosted;
 use st_core::model::AppKey;
 use st_core::platform::{
     ActiveWindow, IdleMonitor, IdleState, PlatformError, PlatformResult, WindowTracker,
 };
 
 use windows::core::PWSTR;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
+use windows::Win32::Foundation::{CloseHandle, BOOL, HANDLE, HWND, LPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+    EnumChildWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
 };
+
+use crate::version::version_strings;
 
 /// Processes that are never the "app the user is using", even when they own the
 /// foreground window.
@@ -56,6 +61,13 @@ const SHELL_PROCESSES: &[&str] = &[
 
 pub struct Win32WindowTracker {
     capture_titles: bool,
+    /// Name and publisher per executable path, read once from its version
+    /// resource.
+    names: HashMap<String, (String, Option<String>)>,
+    /// What a generic host (`javaw.exe`, `python.exe`) is running, per pid
+    /// and image path: a pid's command line never changes, and the path
+    /// guards against a reused pid.
+    hosted: HashMap<u32, (String, Option<String>)>,
 }
 
 impl Win32WindowTracker {
@@ -63,7 +75,54 @@ impl Win32WindowTracker {
     /// Window titles leak document names, page titles and occasionally
     /// credentials, so this defaults to off in the database.
     pub fn new(capture_titles: bool) -> Self {
-        Self { capture_titles }
+        Self {
+            capture_titles,
+            names: HashMap::new(),
+            hosted: HashMap::new(),
+        }
+    }
+
+    /// The jar, script or game folder a generic host is running
+    /// ([`hosted::hosted_target`]), or `None` to keep the host's own key.
+    fn hosted_target(&mut self, pid: u32, path: &str, basename: &str) -> Option<String> {
+        if let Some((seen_path, target)) = self.hosted.get(&pid) {
+            if seen_path == path {
+                return target.clone();
+            }
+        }
+        let target = st_win32::open_process_query(pid)
+            .ok()
+            .and_then(|h| st_win32::process_command_line(&h))
+            .and_then(|line| hosted::hosted_target(basename, &line));
+        if self.hosted.len() >= 1024 {
+            self.hosted.clear();
+        }
+        self.hosted.insert(pid, (path.to_string(), target.clone()));
+        target
+    }
+
+    /// The app's own name and company (what Task Manager shows), falling
+    /// back to the file name.
+    fn name_and_publisher(&mut self, path: &str) -> (String, Option<String>) {
+        if let Some(found) = self.names.get(path) {
+            return found.clone();
+        }
+        let strings = version_strings(path).unwrap_or_default();
+        let found = (
+            pick_display_name(
+                strings.description.as_deref(),
+                strings.product.as_deref(),
+                path,
+            ),
+            strings.company,
+        );
+        // A session sees a few hundred executables at most; the cap only
+        // guards against a pathological stream of one-off paths.
+        if self.names.len() >= 4096 {
+            self.names.clear();
+        }
+        self.names.insert(path.to_string(), found.clone());
+        found
     }
 }
 
@@ -86,8 +145,30 @@ impl WindowTracker for Win32WindowTracker {
                 return Ok(None);
             }
 
-            let path = process_image_path(pid)?;
-            let key = AppKey::windows_exe(&path);
+            let mut path = process_image_path(pid)?;
+            let mut key = AppKey::windows_exe(&path);
+            if key.basename() == FRAME_HOST {
+                if let Some((app_pid, app_path, aumid)) = hosted_app(hwnd, pid) {
+                    pid = app_pid;
+                    path = app_path;
+                    key = AppKey::WindowsAumid(aumid);
+                }
+            }
+            if hosted::folds_into_parent(key.basename()) {
+                if let Some((owner_pid, owner_path)) = owning_process(pid) {
+                    pid = owner_pid;
+                    path = owner_path;
+                    key = AppKey::windows_exe(&path);
+                }
+            }
+            let mut hosted_name = None;
+            if hosted::is_host(key.basename()) {
+                let basename = key.basename().to_string();
+                if let Some(target) = self.hosted_target(pid, &path, &basename) {
+                    hosted_name = Some(hosted::display_name(&target));
+                    key = AppKey::windows_exe(&target);
+                }
+            }
 
             if SHELL_PROCESSES.contains(&key.basename()) {
                 return Ok(None);
@@ -99,8 +180,14 @@ impl WindowTracker for Win32WindowTracker {
                 None
             };
 
+            let (display_name, publisher) = match hosted_name {
+                // The host's version info names Java or Python, not the app.
+                Some(name) => (name, None),
+                None => self.name_and_publisher(&path),
+            };
             Ok(Some(ActiveWindow {
-                display_name: friendly_name(&path),
+                display_name,
+                publisher,
                 key,
                 pid,
                 title,
@@ -143,6 +230,61 @@ unsafe fn process_image_path(pid: u32) -> PlatformResult<String> {
     Ok(String::from_utf16_lossy(&buf))
 }
 
+/// The first ancestor of a helper process (`steamwebhelper.exe`) that is
+/// not itself a helper: the program the time belongs to.
+fn owning_process(pid: u32) -> Option<(u32, String)> {
+    let mut current = pid;
+    // Helpers start helpers; a few levels is plenty and bounds a loop.
+    for _ in 0..4 {
+        let handle = st_win32::open_process_query(current).ok()?;
+        let parent = st_win32::parent_pid(&handle)?;
+        let parent_path = st_win32::process_image_path(parent).ok()?;
+        if !hosted::folds_into_parent(AppKey::windows_exe(&parent_path).basename()) {
+            return Some((parent, parent_path));
+        }
+        current = parent;
+    }
+    None
+}
+
+/// The process that draws every Store (UWP) app's window frame.
+const FRAME_HOST: &str = "applicationframehost.exe";
+
+/// The Store app inside an `ApplicationFrameHost` window: the child window
+/// owned by a process other than the host. Returns its pid, image path and
+/// Application User Model ID.
+unsafe fn hosted_app(frame: HWND, host_pid: u32) -> Option<(u32, String, String)> {
+    struct Search {
+        host_pid: u32,
+        found: u32,
+    }
+    unsafe extern "system" fn visit(child: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: lparam is the `Search` below, alive for the whole
+        // EnumChildWindows call.
+        let search = &mut *(lparam.0 as *mut Search);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(child, Some(&mut pid));
+        if pid != 0 && pid != search.host_pid {
+            search.found = pid;
+            return BOOL(0); // stop
+        }
+        BOOL(1)
+    }
+    let mut search = Search { host_pid, found: 0 };
+    let _ = EnumChildWindows(
+        frame,
+        Some(visit),
+        LPARAM(&mut search as *mut Search as isize),
+    );
+    if search.found == 0 {
+        return None;
+    }
+    let handle = st_win32::open_process_query(search.found).ok()?;
+    let aumid = st_win32::app_user_model_id(&handle)?;
+    let path = st_win32::image_path_from_handle(&handle).ok()?;
+    Some((search.found, path, aumid))
+}
+
 unsafe fn window_title(hwnd: HWND) -> Option<String> {
     let mut buf = [0u16; 512];
     let len = GetWindowTextW(hwnd, &mut buf);
@@ -150,21 +292,6 @@ unsafe fn window_title(hwnd: HWND) -> Option<String> {
         return None;
     }
     Some(String::from_utf16_lossy(&buf[..len as usize]))
-}
-
-/// Placeholder display name derived from the file name.
-///
-/// M1 replaces this with the `FileDescription` field from the executable's
-/// version resource, which is what Task Manager shows ("Google Chrome" rather
-/// than "chrome.exe").
-fn friendly_name(path: &str) -> String {
-    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
-    let stem = file.strip_suffix(".exe").unwrap_or(file);
-    let mut chars = stem.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => stem.to_string(),
-    }
 }
 
 pub struct Win32IdleMonitor {
@@ -285,12 +412,6 @@ fn is_media_playing() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn friendly_name_strips_path_and_extension() {
-        assert_eq!(friendly_name("C:\\Program Files\\Foo\\bar.exe"), "Bar");
-        assert_eq!(friendly_name("chrome.exe"), "Chrome");
-    }
 
     #[test]
     fn shell_processes_are_matched_case_insensitively() {

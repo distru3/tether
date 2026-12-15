@@ -25,8 +25,6 @@
     "empty": "Nothing recorded in the last seven days yet."
   },
   "limits": {
-    "category": "Category",
-    "app": "App",
     "toggleLabel": "Limit for {{target}}"
   },
   "downtime": {
@@ -105,26 +103,8 @@
     "range": "{{from}}–{{to}} of {{total}}"
   },
   "categorize": {
-    "title": "Categorize app",
-    "eyebrow": "App classification",
-    "desc": "Choose the primary category for this app. You can also add tag categories for overlapping budgets (e.g., TikTok as both Short-Form Video and Social Media).",
-    "primary": "Primary category",
-    "autoDetect": "Detect automatically",
-    "tags": "Tag categories (optional)",
-    "saving": "Saving…",
-    "changeCategory": "Change category",
-    "appDirectory": "Application Directory",
-    "searchApps": "Search applications...",
-    "filterAll": "All",
-    "filterCategorized": "Categorized",
-    "filterUncategorized": "Uncategorized",
-    "noAppsFound": "No applications match your search.",
-    "customized": "Customized",
     "appsDetected": "{{count}} applications detected",
-    "uncategorized": "Uncategorized",
-    "userSet": "Set by you",
-    "change": "Change",
-    "directoryDesc": "Every app Tether has seen on this PC. Change an app’s category to move its time into a different budget."
+    "uncategorized": "Uncategorized"
   },
   "limitEditor": {
     "editOrder": "Edit limit",
@@ -132,7 +112,6 @@
     "editEyebrow": "Edit budget",
     "newEyebrow": "New budget",
     "chooseTarget": "What should this budget cover?",
-    "choose": "Choose…",
     "totalScreenTime": "Total screen time",
     "hours": "Hours",
     "minutes": "Minutes",
@@ -145,7 +124,6 @@
     "saveOrder": "Save",
     "errMinutes": "Enter minutes between 0 and 1440.",
     "errOverrideMinutes": "Override minutes must be between 0 and 1440.",
-    "errPick": "Choose an app or category to limit.",
     "customOverride": "Custom limit",
     "usingDaily": "Uses the daily limit",
     "enableForDay": "Set a limit for {{day}}",
@@ -155,7 +133,6 @@
     "syncAll": "Apply to all custom days",
     "searchPlaceholder": "Search apps or categories",
     "noMatches": "No matches",
-    "selectCategory": "Choose a category",
     "totalHint": "one daily budget shared by every app on this computer.",
     "everyDay": "Every day",
     "dailyDefault": "uses the daily budget",
@@ -200,7 +177,12 @@
     "disableSchedule": "Pause the downtime schedule “{{name}}”",
     "deleteSchedule": "Delete the downtime schedule “{{name}}”",
     "allowApp": "Always allow {{app}} during downtime",
-    "pinLabel": "PIN"
+    "pinLabel": "PIN",
+    "viewAccount": "See {{name}}’s screen time",
+    "unwatchAccount": "Stop limits on {{name}}",
+    "unlock": "Unlock for 10 minutes",
+    "recategorizeMany_one": "Move {{count}} app",
+    "recategorizeMany_other": "Move {{count}} apps"
   },
   "pinSetup": {
     "recoveryCodeTitle": "Recovery code",
@@ -244,7 +226,9 @@
     "resetAutoDetect": "{{app}} reset to auto-detect.",
     "settingSaved": "Setting saved.",
     "applied": "Applied.",
-    "takesEffect": "Takes effect {{when}}."
+    "takesEffect": "Takes effect {{when}}.",
+    "categorizedMany_one": "{{count}} app moved.",
+    "categorizedMany_other": "{{count}} apps moved."
   },
   "api": {
     "errors": {
@@ -316,10 +300,10 @@
   "usage": {
     "mostUsed": "Most used",
     "allApps": "All apps",
-    "allAppsHint": "Browse and categorize every app",
+    "allAppsHint": "Every app, and where each belongs",
     "empty": "No app activity recorded yet.",
     "shareOfDay": "{{percent}}% of the day",
-    "changeCategory": "Change category"
+    "changeCategory": "Change where it belongs"
   },
   "titlebar": {
     "minimize": "Minimize",
@@ -350,7 +334,8 @@
     "development": "Development & Tools",
     "utilities-system": "Utilities & System",
     "adult-content": "Adult Content",
-    "gambling": "Gambling & Betting"
+    "gambling": "Gambling & Betting",
+    "browsers": "Web browsing"
   },
   "limitsPage": {
     "title": "Limits",
@@ -387,7 +372,8 @@
     "familyDnsHint": "Blocks adult and harmful sites in every browser",
     "backToLimits": "‹ Back to Limits",
     "leftOf": "{{left}} left of {{budget}}",
-    "leftToday": "Time left today for {{name}}"
+    "leftToday": "Time left today for {{name}}",
+    "subtitleGuardian": "Changes made with the PIN apply right away."
   },
   "settingsPage": {
     "title": "Settings",
@@ -432,13 +418,19 @@
     "themeSystem": "Like Windows",
     "apps": "Apps",
     "appDirectory": "Apps on this PC",
-    "appDirectoryHint": "See every app Tether has found and change its category",
+    "appDirectoryHint": "See every app Tether has found and where it belongs",
     "openApps": "Open",
     "showHelp": "Show",
     "hideHelp": "Hide",
     "aboutHelp": "About and help",
     "version": "Tether {{version}}",
-    "versionUnknown": "Tether (version unknown while the service is offline)"
+    "versionUnknown": "Tether (version unknown while the service is offline)",
+    "accounts": "Windows accounts",
+    "accountsHint": "Limits apply to the accounts switched on. A new account is included the first time it signs in.",
+    "accountWatched": "Limits apply",
+    "accountUnwatched": "Limits don’t apply. Time is still counted.",
+    "accountSwitch": "Limits apply to {{name}}",
+    "cooldownGuardianHint": "Only used for “Me”. For someone you look after, the PIN is the safeguard."
   },
   "setup": {
     "steps": "Setup steps",
@@ -494,7 +486,9 @@
     "webTitle": "Websites",
     "webBody": "Family DNS blocks adult and harmful sites in every browser on this PC. Your current DNS settings are saved and restored if you turn it off.",
     "familyDnsHint": "Uses Cloudflare's family filter",
-    "webLater": "You can block individual sites later on the Limits page."
+    "webLater": "You can block individual sites later on the Limits page.",
+    "mineTitle": "This is my own account ({{name}}). Don’t limit it.",
+    "mineHint": "Other Windows accounts on this PC are limited from the first time they sign in. You can change this in Settings."
   },
   "today": {
     "titleOnTrack": "You're on track today",
@@ -588,7 +582,22 @@
     "topApps": "Most used this week",
     "whyTitle": "When time ran out",
     "whyBody": "The answers given on the block screen this week.",
-    "whyEmpty": "No answers this week."
+    "whyEmpty": "No answers this week.",
+    "selectDay": "{{day}}: {{amount}}. Show this day.",
+    "dailyAvgValue": "{{amount}} a day on average",
+    "showOnly": "Show only {{name}}",
+    "showAll": "Show all",
+    "appWeek": "{{app}} by day",
+    "peakDay": "Most on {{day}}: {{amount}}",
+    "selectedDay": "Selected day",
+    "openOnToday": "Open on Today",
+    "dayEmpty": "Nothing was recorded on this day.",
+    "aboutAverage": "About your daily average",
+    "aboveAverage": "{{amount}} above your daily average",
+    "belowAverage": "{{amount}} below your daily average",
+    "dayApps": "Apps that day",
+    "appsOf": "{{name}} apps that day",
+    "noAppsInHue": "None of these apps were used that day."
   },
   "help": {
     "todayTitle": "Today",
@@ -603,5 +612,104 @@
     "websites": "Blocked sites don’t open in any browser on this PC. Family DNS also blocks adult and harmful sites.",
     "timerTitle": "Timer",
     "timer": "A small timer shows the time left over an app that has a budget. Press {{hotkey}} to peek at it."
+  },
+  "hue": {
+    "games": "Games",
+    "social": "Social media",
+    "video": "Video and streaming",
+    "music": "Music",
+    "chat": "Chat",
+    "work": "Work and school",
+    "browse": "Web browsing"
+  },
+  "accounts": {
+    "region": "Account",
+    "showing": "Showing screen time for",
+    "you": "{{name}} (you)",
+    "viewingOther": "Showing {{name}}’s screen time",
+    "unwatched": "Limits don’t apply to this account. Its time is still counted.",
+    "pick": "Whose screen time",
+    "backToMine": "Back to mine"
+  },
+  "locked": {
+    "limitsTitle": "Limits are set by a grown-up",
+    "limitsBody": "Your budgets and schedules are on Today. Ask a grown-up if something needs to change.",
+    "settingsTitle": "Settings are kept by a grown-up",
+    "settingsBody": "A grown-up can unlock this page with the PIN.",
+    "unlock": "Unlock"
+  },
+  "unlock": {
+    "label_one": "Unlocked · {{count}} min",
+    "label_other": "Unlocked · {{count}} min",
+    "aria_one": "Unlocked for {{count}} more minute. Lock now",
+    "aria_other": "Unlocked for {{count}} more minutes. Lock now",
+    "lockNow": "Lock now"
+  },
+  "budgets": {
+    "list": "{{head}} and {{last}}",
+    "listSeparator": ", ",
+    "empty": "No apps yet",
+    "unnamed": "A budget",
+    "appAndMore_one": "{{app}} + {{count}} more",
+    "appAndMore_other": "{{app}} + {{count}} more",
+    "kindsPlusApps_one": "{{kinds}} + {{count}} app",
+    "kindsPlusApps_other": "{{kinds}} + {{count}} apps",
+    "errEmpty": "Pick a kind of app, or add an app.",
+    "someApps": "Kinds of apps",
+    "kinds": "What counts",
+    "more": "More categories",
+    "fewer": "Fewer categories",
+    "moreLabel": "Categories",
+    "appsThatCount_one": "{{count}} app counts now",
+    "appsThatCount_other": "{{count}} apps count now",
+    "noAppsYet": "No apps of this kind yet. New ones count as soon as Tether sees them.",
+    "leaveOut": "Leave {{app}} out",
+    "showAll": "Show all {{count}}",
+    "showFewer": "Show fewer",
+    "addApp": "Add an app…",
+    "leftOut": "Left out",
+    "putBack": "Put back",
+    "appsApplyNow": "Changes to which apps count apply right away.",
+    "name": "Name (optional)",
+    "apps": "Apps",
+    "pickFirst": "Choose kinds of apps above, or add an app.",
+    "namePlaceholder": "Named after what it holds"
+  },
+  "apps": {
+    "back": "Back",
+    "title": "Apps",
+    "subtitle": "Put each app where it belongs. Budgets follow these groups.",
+    "search": "Search apps",
+    "needsHome_one": "{{count}} app needs a home",
+    "needsHome_other": "{{count}} apps need a home",
+    "needsHomeHint": "Tether couldn't tell what these are. Most used this week first.",
+    "sorted_one": "Sorted apps ({{count}})",
+    "sorted_other": "Sorted apps ({{count}})",
+    "noMatch": "No apps match.",
+    "noneYet": "No apps yet. They show up here once they're used.",
+    "showMore": "Show {{count}} more",
+    "thisWeek": "{{time}} this week",
+    "unknownPublisher": "Publisher unknown",
+    "looksRight": "Looks right",
+    "groupFor": "Where {{app}} belongs",
+    "moreChoice": "More choices",
+    "lessChoice": "Fewer choices",
+    "category": "Category of {{app}}",
+    "automatic": "Sort automatically",
+    "alsoMove_one": "Move the other app from {{from}} to {{group}} too?",
+    "alsoMove_other": "Move the other {{count}} apps from {{from}} to {{group}} too?",
+    "moveThem": "Move them",
+    "notThem": "No",
+    "why": {
+      "user": "You chose this",
+      "signature": "A known app",
+      "path": "In a game library folder",
+      "publisher": "Published by {{publisher}}",
+      "keyword": "A guess from its name",
+      "none": "Not sorted yet"
+    },
+    "askEyebrow": "What is {{app}}?",
+    "askBody": "Used for {{time}} today. Pick its kind so budgets can count it.",
+    "askSkip": "Skip"
   }
 }

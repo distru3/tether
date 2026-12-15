@@ -1,3 +1,4 @@
+import { budgetName, limitFor } from "./budgets";
 import i18n from "./i18n";
 import type { CatalogDto } from "./types/generated/CatalogDto";
 import type { LimitTargetDto } from "./types/generated/LimitTargetDto";
@@ -88,14 +89,9 @@ export function effectClause(effectiveUtc: string | null | undefined): string {
 }
 
 export function targetLabel(target: LimitTargetDto, catalog: CatalogDto | null): string {
-    switch (target.kind) {
-        case "total":
-            return i18n.t("limitEditor.totalScreenTime");
-        case "app":
-            return catalog?.apps.find((a) => a.id === target.id)?.display_name ?? `App #${target.id}`;
-        case "category":
-            return catalog?.categories.find((c) => c.id === target.id)?.name ?? `Category #${target.id}`;
-    }
+    if (target.kind === "total") return i18n.t("limitEditor.totalScreenTime");
+    const limit = limitFor(catalog, target);
+    return limit ? budgetName(limit, catalog) : i18n.t("budgets.unnamed");
 }
 
 export function dayKeyToDate(key: number): Date {

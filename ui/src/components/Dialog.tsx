@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 const FOCUSABLE = [
     "a[href]",
@@ -74,7 +75,9 @@ export function Dialog({ label, onClose, children, zIndex }: DialogProps) {
 
     const computedZIndex = zIndex ?? (60 + level * 10);
 
-    return (
+    // On <body>, so no page's stacking context (the sticky header, the
+    // page transitions) can paint over it.
+    return createPortal(
         <div
             className="backdrop"
             style={{ zIndex: computedZIndex }}
@@ -86,6 +89,7 @@ export function Dialog({ label, onClose, children, zIndex }: DialogProps) {
             <div ref={cardRef} className="dialog" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>
                 {children}
             </div>
-        </div>
+        </div>,
+        document.body,
     );
 }

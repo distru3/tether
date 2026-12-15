@@ -3563,6 +3563,7 @@ version = "0.2.0-beta"
 dependencies = [
  "st-core",
  "st-ipc",
+ "st-win32",
  "tracing",
  "windows 0.58.0",
 ]

@@ -70,11 +70,27 @@ pub enum Request {
     /// Dashboard payload for one day.
     DaySummary {
         day: DayKey,
+        /// The account to show; `None` is the caller's own. Another account's
+        /// data needs the PIN (docs/adr/0005-per-account-usage.md).
+        #[serde(default)]
+        #[ts(as = "Option<i32>")]
+        account_id: Option<i64>,
+        #[serde(default)]
+        #[ts(optional)]
+        pin: Option<String>,
     },
     /// Dashboard payload for the 7 days ending at `end_day` (inclusive),
     /// plus the previous week's total for the week-over-week comparison.
     WeeklySummary {
         end_day: DayKey,
+        /// The account to show; `None` is the caller's own. Another account's
+        /// data needs the PIN (docs/adr/0005-per-account-usage.md).
+        #[serde(default)]
+        #[ts(as = "Option<i32>")]
+        account_id: Option<i64>,
+        #[serde(default)]
+        #[ts(optional)]
+        pin: Option<String>,
     },
     /// Enforcement state and which capabilities are actually available, so the
     /// UI can be honest about degraded modes.
@@ -100,9 +116,8 @@ pub enum Request {
     /// helper). Polled, so the session helper knows when to show/hide its
     /// overlay.
     BlockedApps,
-    /// Deliberate user action from the block overlay's "Quit" button:
-    /// terminate the app's process tree. Distinct from the removed auto-freeze;
-    /// this only happens when the user chooses to quit.
+    /// The block screen's "Close" button: end the app's process tree. Only
+    /// ever a deliberate choice by the person.
     CloseApps {
         #[ts(as = "i32")]
         app_id: i64,
@@ -116,6 +131,25 @@ pub enum Request {
         default_minutes: u32,
         weekday_minutes: [Option<u32>; 7],
         enabled: bool,
+        pin: String,
+    },
+    /// A new budget for a group of apps. Adding a budget only tightens, so
+    /// it applies at once.
+    CreateBudget {
+        name: Option<String>,
+        members: BudgetMembersDto,
+        default_minutes: u32,
+        weekday_minutes: [Option<u32>; 7],
+        pin: String,
+    },
+    /// Change which apps a budget holds, and its name. Applies at once and
+    /// needs the PIN when one is set, whether it adds or leaves out an app
+    /// (docs/adr/0008).
+    SetBudgetApps {
+        #[ts(as = "i32")]
+        group_id: i64,
+        name: Option<String>,
+        members: BudgetMembersDto,
         pin: String,
     },
     /// Remove a limit. Loosening, so always subject to the cooldown.
@@ -134,6 +168,23 @@ pub enum Request {
         #[ts(as = "i32")]
         seconds: i64,
         pin: String,
+        /// The account the extra time is for; `None` is the caller's own.
+        #[serde(default)]
+        #[ts(as = "Option<i32>")]
+        account_id: Option<i64>,
+    },
+    /// "+15 minutes" for one app: extra time on every budget that is
+    /// blocking it right now. Same safeguards as `GrantOverride`.
+    ExtendApp {
+        #[ts(as = "i32")]
+        app_id: i64,
+        #[ts(as = "i32")]
+        seconds: i64,
+        pin: String,
+        /// The account the extra time is for; `None` is the caller's own.
+        #[serde(default)]
+        #[ts(as = "Option<i32>")]
+        account_id: Option<i64>,
     },
     /// Set or change the PIN. `current_pin` must match the existing PIN once
     /// one is configured; the first set (no PIN yet) can pass `None`. The
@@ -254,6 +305,26 @@ pub enum Request {
     BlockReasons {
         from_day: DayKey,
         to_day: DayKey,
+        /// The account to show; `None` is the caller's own. Another account's
+        /// data needs the PIN (docs/adr/0005-per-account-usage.md).
+        #[serde(default)]
+        #[ts(as = "Option<i32>")]
+        account_id: Option<i64>,
+        #[serde(default)]
+        #[ts(optional)]
+        pin: Option<String>,
+    },
+    /// Every Windows account Tether has met. Answers [`Response::Accounts`].
+    ListAccounts,
+    /// Watch an account (limits apply) or stop watching it. Stopping loosens
+    /// enforcement, so it needs the PIN.
+    SetAccountSupervised {
+        #[ts(as = "i32")]
+        account_id: i64,
+        supervised: bool,
+        #[serde(default)]
+        #[ts(optional)]
+        pin: Option<String>,
     },
 }
 
@@ -364,6 +435,28 @@ pub enum Response {
     },
     /// Counts for [`Request::BlockReasons`], most common first.
     BlockReasons(BlockReasonsDto),
+    /// Answer to [`Request::ListAccounts`].
+    Accounts(AccountsDto),
+}
+
+/// A Windows account Tether knows (docs/adr/0005-per-account-usage.md).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AccountDto {
+    #[ts(as = "i32")]
+    pub id: i64,
+    /// Full name when the account has one, else its user name.
+    pub name: String,
+    /// Limits apply to this account.
+    pub supervised: bool,
+    /// The account of the process that asked.
+    pub is_caller: bool,
+    pub last_seen_utc: String,
+}
+
+/// The payload of `Response::Accounts`, by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AccountsDto {
+    pub accounts: Vec<AccountDto>,
 }
 
 /// One block-screen reason and how often it was given.
@@ -459,15 +552,39 @@ pub struct ObservationDto {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LimitTargetDto {
-    App {
-        #[ts(as = "i32")]
-        id: i64,
-    },
-    Category {
+    /// A budget's group of apps (docs/adr/0008-budgets-as-app-groups.md).
+    Group {
         #[ts(as = "i32")]
         id: i64,
     },
     Total,
+}
+
+/// The apps a budget holds: those in the categories it follows, plus apps
+/// added by hand, minus apps left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct BudgetMembersDto {
+    #[ts(as = "Vec<i32>")]
+    pub categories: Vec<i64>,
+    #[ts(as = "Vec<i32>")]
+    pub added: Vec<i64>,
+    #[ts(as = "Vec<i32>")]
+    pub left_out: Vec<i64>,
+}
+
+/// Today's use of one enabled budget, so the UI shows exactly what the
+/// engine enforces.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct BudgetUseDto {
+    pub target: LimitTargetDto,
+    /// Seconds counted against it today.
+    #[ts(as = "i32")]
+    pub used_seconds: i64,
+    /// Today's allowance (the weekday's minutes), in seconds.
+    #[ts(as = "i32")]
+    pub allowed_seconds: i64,
+    /// When extra time granted today runs out, if it has not yet.
+    pub timer_expires_utc: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -481,6 +598,8 @@ pub struct DaySummaryDto {
     /// Per-primary-category usage. Sums to `total_seconds`; tags are excluded
     /// here precisely so the chart cannot exceed 100%.
     pub categories: Vec<UsageRowDto>,
+    /// Today's use of every enabled budget.
+    pub budgets: Vec<BudgetUseDto>,
     /// Chronological usage intervals for the true timeline.
     pub intervals: Vec<IntervalDto>,
 }
@@ -506,11 +625,7 @@ pub struct UsageRowDto {
     #[ts(as = "i32")]
     pub seconds: i64,
     pub color: Option<String>,
-    /// Present when a limit applies, for the progress ring.
-    #[ts(as = "Option<i32>")]
-    pub limit_seconds: Option<i64>,
     pub blocked: bool,
-    pub timer_expires_utc: Option<String>,
 }
 
 /// Seven-day trend for the dashboard: one grand total per day plus the
@@ -561,8 +676,8 @@ pub struct StatusDto {
     pub day_start_minutes: i64,
     #[ts(as = "i32")]
     pub idle_threshold_secs: i64,
-    /// The active filter can enforce wildcard (subdomain) rules. True only when
-    /// the DNS-proxy backend is genuinely applied, not just present.
+    /// The active filter can enforce wildcard (subdomain) rules. Always false
+    /// today: the hosts file blocks exactly the names it is given.
     pub wildcard_domains: bool,
     /// The active filter can block individual URL paths. Always false, since
     /// neither `hosts` nor DNS can see a path; only a browser extension can.
@@ -571,6 +686,9 @@ pub struct StatusDto {
     /// Who Tether is set up for: "self" or "guardian" (first-run choice).
     #[serde(default = "default_profile")]
     pub profile: String,
+    /// The Windows account of the process that asked, when it could be told.
+    #[serde(default)]
+    pub account: Option<AccountDto>,
 }
 
 fn default_profile() -> String {
@@ -617,6 +735,12 @@ pub struct AppDto {
     #[ts(as = "Vec<i32>")]
     pub tags: Vec<i64>,
     pub user_classified: bool,
+    /// Who makes it, from its version info or the uninstall registry.
+    pub publisher: Option<String>,
+    /// How it was sorted (docs/adr/0007): `user`, `signature` (a known app),
+    /// `path` (a game library folder), `publisher`, `keyword` (a guess from
+    /// its name) or `none` (not sorted).
+    pub classified_by: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -629,6 +753,9 @@ pub struct CategoryDto {
     pub kind: String,
     pub color: String,
     pub builtin: bool,
+    /// One of the eight groups a person picks from (`st_core::category::Group`
+    /// slugs: games, social, video, music, chat, work, browse, other).
+    pub group: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -636,6 +763,10 @@ pub struct LimitDto {
     #[ts(as = "i32")]
     pub id: i64,
     pub target: LimitTargetDto,
+    /// The budget's own name; `None` means name it from what it holds.
+    pub name: Option<String>,
+    /// Empty for the total budget.
+    pub members: BudgetMembersDto,
     pub default_minutes: u32,
     pub weekday_minutes: [Option<u32>; 7],
     pub enabled: bool,
@@ -739,6 +870,8 @@ mod tests {
             &mut buf,
             &Request::DaySummary {
                 day: DayKey(20260820),
+                account_id: None,
+                pin: None,
             },
         )
         .expect("write");
@@ -747,7 +880,7 @@ mod tests {
         let decoded: Request = read_message(&mut cursor).expect("read");
         assert!(matches!(
             decoded,
-            Request::DaySummary { day } if day == DayKey(20260820)
+            Request::DaySummary { day, .. } if day == DayKey(20260820)
         ));
     }
 
@@ -864,13 +997,15 @@ mod tests {
             &mut buf,
             &Request::WeeklySummary {
                 end_day: DayKey(20260823),
+                account_id: None,
+                pin: None,
             },
         )
         .expect("write");
         let mut cursor = Cursor::new(buf);
         assert!(matches!(
             read_message::<_, Request>(&mut cursor),
-            Ok(Request::WeeklySummary { end_day }) if end_day == DayKey(20260823)
+            Ok(Request::WeeklySummary { end_day, .. }) if end_day == DayKey(20260823)
         ));
     }
 

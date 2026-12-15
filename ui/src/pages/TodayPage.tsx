@@ -1,8 +1,11 @@
+import { appToAsk, askedApps, categoryForGroup, markAsked } from "../appsModel";
+import { GROUPS, groupLabel, NO_MEMBERS, type GroupSlug } from "../budgets";
+import type { AppDto } from "../types/generated/AppDto";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Lightbulb, Moon, Pencil, ShieldCheck, ShieldOff } from "lucide-react";
+import { HelpCircle, Lightbulb, Moon, Pencil, ShieldCheck, ShieldOff } from "lucide-react";
 import { listManualBlocks } from "../api";
-import type { BudgetHue } from "../budgetHue";
+import { hueLabel, type BudgetHue } from "../budgetHue";
 import { isHiddenDomain } from "../domains";
 import { formatDayLabel, formatDuration, shiftDay, targetLabel } from "../format";
 import { suggestBudget, type BudgetSuggestion } from "../activityModel";
@@ -44,16 +47,34 @@ interface TodayPageProps {
     banner?: ReactNode;
     /** Shown last (most used apps, the week). */
     more?: ReactNode;
+    /** The account on screen (null: this window's own). */
+    viewedAccount?: number | null;
+    /** Child view (docs/adr/0006): no edit buttons and no suggestion. */
+    locked?: boolean;
 }
 
-const HUE_ORDER: BudgetHue[] = ["games", "social", "video", "other"];
+const HUE_ORDER: BudgetHue[] = ["games", "social", "video", "music", "chat", "browse", "work", "other"];
 
 /** A clock time in the UI language: "4 AM", "10:30 PM". */
 function timeLabel(d: Date): string {
     return clockLabel(d.getHours() * 60 + d.getMinutes());
 }
 
-export function TodayPage({ summary, catalog, statusInfo, viewDay, isViewingToday, loading, now, actions, onOpenLimits, banner, more }: TodayPageProps) {
+export function TodayPage({
+    summary,
+    catalog,
+    statusInfo,
+    viewDay,
+    isViewingToday,
+    loading,
+    now,
+    actions,
+    onOpenLimits,
+    banner,
+    more,
+    viewedAccount = null,
+    locked = false,
+}: TodayPageProps) {
     const { t } = useTranslation();
     const dayStart = statusInfo?.day_start_minutes ?? 0;
     const { schedules } = useDowntime();
@@ -102,20 +123,20 @@ export function TodayPage({ summary, catalog, statusInfo, viewDay, isViewingToda
     return (
         <div className="tt-today">
             <section className="tt-card tt-today-hero" aria-labelledby="today-title">
-                <Ring total={total} used={used} isToday={isViewingToday} loading={loading} />
+                {/* Keyed by day so stepping days redraws the ring and strip. */}
+                <Ring key={`ring-${viewDay}`} total={total} used={used} isToday={isViewingToday} loading={loading} />
                 <div className="tt-today-hero-body">
                     <div className="tt-today-head">
                         <h1 id="today-title" className="tt-today-title">{title}</h1>
                         <p className="tt-sub">{subtitle}</p>
                     </div>
                     <DayStrip
+                        key={`strip-${viewDay}`}
                         segments={segments}
                         bands={bands}
                         viewDay={viewDay}
                         dayStart={dayStart}
                         now={isViewingToday ? nowPosition(viewDay, dayStart, now) : null}
-                        catalog={catalog}
-                        budgets={budgets}
                         used={used}
                     />
                 </div>
@@ -132,7 +153,7 @@ export function TodayPage({ summary, catalog, statusInfo, viewDay, isViewingToda
                             name={nameOf(b)}
                             isToday={isViewingToday}
                             resetAt={resetAt}
-                            onEdit={() => actions.openEditor(b.limit.target, b.limit)}
+                            onEdit={locked ? undefined : () => actions.openEditor(b.limit)}
                         />
                     ))}
                 </section>
@@ -143,18 +164,35 @@ export function TodayPage({ summary, catalog, statusInfo, viewDay, isViewingToda
                             <h2 className="tt-card-title">{t("today.noBudgetsTitle")}</h2>
                             <p className="tt-sub">{t("today.noBudgetsBody")}</p>
                         </div>
-                        <button type="button" className="tt-btn tt-btn--primary" onClick={actions.startNewOrder}>
-                            {t("today.addBudget")}
-                        </button>
+                        {!locked && (
+                            <button type="button" className="tt-btn tt-btn--primary" onClick={actions.startNewOrder}>
+                                {t("today.addBudget")}
+                            </button>
+                        )}
                     </section>
                 )
             )}
 
-            {isViewingToday && budgets.length + (total ? 1 : 0) > 0 && (
+            {!locked && isViewingToday && (
+                <AskCard
+                    summary={summary}
+                    catalog={catalog}
+                    busy={actions.busy}
+                    onAnswer={(app, group) => {
+                        const primary = categoryForGroup(app, group, catalog);
+                        if (primary !== null) {
+                            actions.sortApps([{ id: app.id, name: app.display_name, primary }], () => markAsked(app.id));
+                        }
+                    }}
+                />
+            )}
+
+            {!locked && isViewingToday && budgets.length + (total ? 1 : 0) > 0 && (
                 <Suggestion
+                    viewedAccount={viewedAccount}
                     viewDay={viewDay}
                     catalog={catalog}
-                    onAdd={(appId) => actions.openEditor({ kind: "app", id: appId }, null)}
+                    onAdd={(appId) => actions.openEditor(null, { ...NO_MEMBERS, added: [appId] })}
                 />
             )}
 
@@ -221,8 +259,6 @@ function DayStrip({
     viewDay,
     dayStart,
     now,
-    catalog,
-    budgets,
     used,
 }: {
     segments: StripSegment[];
@@ -230,8 +266,6 @@ function DayStrip({
     viewDay: number;
     dayStart: number;
     now: number | null;
-    catalog: CatalogDto | null;
-    budgets: BudgetState[];
     used: number;
 }) {
     const { t } = useTranslation();
@@ -241,11 +275,6 @@ function DayStrip({
         label: timeLabel(new Date(start.getTime() + f * 86_400_000)),
     }));
     const hues = HUE_ORDER.filter((h) => segments.some((s) => s.hue === h));
-    const legendName = (hue: BudgetHue) => {
-        if (hue === "other") return t("today.everythingElse");
-        const names = budgets.filter((b) => b.hue === hue).map((b) => targetLabel(b.limit.target, catalog));
-        return names.length > 0 ? names.join(", ") : t("today.everythingElse");
-    };
     const scheduleNames = [...new Set(bands.map((b) => b.schedule.name))];
     const description = t("today.stripAria", {
         from: timeLabel(start),
@@ -294,7 +323,7 @@ function DayStrip({
                     {hues.map((h) => (
                         <li key={h} className={`tt-hue-${h}`}>
                             <span className="tt-strip-key" aria-hidden="true" />
-                            {legendName(h)}
+                            {hueLabel(h)}
                         </li>
                     ))}
                     {scheduleNames.map((name) => (
@@ -322,7 +351,8 @@ function BudgetTile({
     name: string;
     isToday: boolean;
     resetAt: Date;
-    onEdit: () => void;
+    /** Absent in the child view. */
+    onEdit?: () => void;
 }) {
     const { t } = useTranslation();
     const fill = state.budget > 0 ? Math.min(1, state.left / state.budget) : 0;
@@ -376,9 +406,11 @@ function BudgetTile({
                         </>
                     )}
                 </div>
-                <button type="button" className="tt-tile-edit" onClick={onEdit} aria-label={t("today.editBudget", { name })} title={t("today.editBudget", { name })}>
-                    <Pencil size={16} aria-hidden="true" />
-                </button>
+                {onEdit && (
+                    <button type="button" className="tt-tile-edit" onClick={onEdit} aria-label={t("today.editBudget", { name })} title={t("today.editBudget", { name })}>
+                        <Pencil size={16} aria-hidden="true" />
+                    </button>
+                )}
             </div>
         </article>
     );
@@ -412,9 +444,19 @@ function writeDismissed(map: Record<string, number>) {
  * `suggestBudget`), offered as a new budget. "Not now" hides that app's
  * suggestion for a week.
  */
-function Suggestion({ viewDay, catalog, onAdd }: { viewDay: number; catalog: CatalogDto | null; onAdd: (appId: number) => void }) {
+function Suggestion({
+    viewDay,
+    catalog,
+    onAdd,
+    viewedAccount,
+}: {
+    viewDay: number;
+    catalog: CatalogDto | null;
+    onAdd: (appId: number) => void;
+    viewedAccount: number | null;
+}) {
     const { t } = useTranslation();
-    const { summaries, loading } = useWeekDetail(shiftDay(viewDay, -1));
+    const { summaries, loading } = useWeekDetail(shiftDay(viewDay, -1), true, viewedAccount);
     const [dismissed, setDismissed] = useState(readDismissed);
     const suggestion: BudgetSuggestion | null = useMemo(() => suggestBudget(catalog, summaries), [catalog, summaries]);
     if (loading || !suggestion) return null;
@@ -441,6 +483,62 @@ function Suggestion({ viewDay, catalog, onAdd }: { viewDay: number; catalog: Cat
                 </button>
                 <button type="button" className="tt-btn tt-btn--primary" onClick={() => onAdd(suggestion.appId)}>
                     {t("today.suggestAdd")}
+                </button>
+            </div>
+        </section>
+    );
+}
+
+/**
+ * "What is Foo?": the most used unsorted app past 30 minutes today, with the
+ * eight groups (docs/adr/0007, part 4). Gone for that app once answered or
+ * skipped.
+ */
+function AskCard({
+    summary,
+    catalog,
+    busy,
+    onAnswer,
+}: {
+    summary: DaySummaryDto | null;
+    catalog: CatalogDto | null;
+    busy: boolean;
+    onAnswer: (app: AppDto, group: GroupSlug) => void;
+}) {
+    const { t } = useTranslation();
+    const [asked, setAsked] = useState(askedApps);
+    const app = appToAsk(summary, catalog, asked);
+    if (!app) return null;
+    const used = summary?.apps.find((r) => r.id === app.id)?.seconds ?? 0;
+    const skip = () => {
+        markAsked(app.id);
+        setAsked(askedApps());
+    };
+    return (
+        <section className="tt-card tt-suggest tt-ask" aria-labelledby="today-ask">
+            <span className="tt-today-card-icon tt-today-card-icon--plum" aria-hidden="true">
+                <HelpCircle size={20} />
+            </span>
+            <div className="tt-suggest-text">
+                <h2 id="today-ask" className="tt-suggest-eyebrow">{t("apps.askEyebrow", { app: app.display_name })}</h2>
+                <p>{t("apps.askBody", { time: formatDuration(used) })}</p>
+                <div className="tt-chips" role="group" aria-label={t("apps.groupFor", { app: app.display_name })}>
+                    {GROUPS.map((g) => (
+                        <button
+                            key={g}
+                            type="button"
+                            className={`tt-chip tt-chip--sm tt-hue-${g}`}
+                            disabled={busy}
+                            onClick={() => onAnswer(app, g)}
+                        >
+                            {groupLabel(g)}
+                        </button>
+                    ))}
+                </div>
+            </div>
+            <div className="tt-suggest-actions">
+                <button type="button" className="tt-btn tt-btn--outline" onClick={skip}>
+                    {t("apps.askSkip")}
                 </button>
             </div>
         </section>

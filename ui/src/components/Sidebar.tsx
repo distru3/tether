@@ -1,3 +1,4 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { StatusDto } from "../types/generated/StatusDto";
 import {
@@ -8,6 +9,7 @@ import {
     ChevronLeft,
     ChevronRight,
     Calendar,
+    LockOpen,
 } from "lucide-react";
 import { formatDayLabel } from "../format";
 
@@ -29,6 +31,9 @@ interface SidebarProps {
     activeLimitsCount?: number;
     /** The day picker only means something on the dashboard. */
     showDayPicker?: boolean;
+    /** Whole minutes left on the grown-up unlock, or null while locked. */
+    unlockedMinutes?: number | null;
+    onLock?: () => void;
 }
 
 export function Sidebar({
@@ -45,9 +50,35 @@ export function Sidebar({
     activeLimitsCount = 0,
     statusInfo,
     showDayPicker = true,
+    unlockedMinutes = null,
+    onLock,
 }: SidebarProps) {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const isLive = phase === "live";
+
+    // One plum pill that glides to the active tab instead of each tab
+    // switching its own background.
+    const navRef = useRef<HTMLElement>(null);
+    const [pill, setPill] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+    const [pillReady, setPillReady] = useState(false);
+    useLayoutEffect(() => {
+        const nav = navRef.current;
+        if (!nav) return;
+        const measure = () => {
+            const active = nav.querySelector<HTMLElement>(".nav-item--active");
+            if (active) setPill({ x: active.offsetLeft, y: active.offsetTop, w: active.offsetWidth, h: active.offsetHeight });
+        };
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(nav);
+        return () => observer.disconnect();
+    }, [activeTab, blockedCount, i18n.language]);
+    // Place the pill without animating on first paint; glide afterwards.
+    useEffect(() => {
+        if (pill === null || pillReady) return;
+        const id = requestAnimationFrame(() => setPillReady(true));
+        return () => cancelAnimationFrame(id);
+    }, [pill, pillReady]);
 
     return (
         <aside className="app-sidebar" aria-label={t("nav.main")}>
@@ -58,9 +89,28 @@ export function Sidebar({
                     <span className={`status-dot ${isLive ? "status-dot--live" : "status-dot--offline"}`} aria-hidden="true" />
                     <span className="status-label">{isLive ? t("sidebar.statusLive") : phase === "connecting" ? t("sidebar.statusConnecting") : t("sidebar.statusOffline")}</span>
                 </div>
+                {unlockedMinutes !== null && onLock && (
+                    <button
+                        type="button"
+                        className="unlock-pill"
+                        onClick={onLock}
+                        title={t("unlock.lockNow")}
+                        aria-label={t("unlock.aria", { count: unlockedMinutes })}
+                    >
+                        <LockOpen size={13} aria-hidden="true" />
+                        <span>{t("unlock.label", { count: unlockedMinutes })}</span>
+                    </button>
+                )}
             </div>
 
-            <nav className="sidebar-nav" aria-label={t("nav.sections")}>
+            <nav className="sidebar-nav" aria-label={t("nav.sections")} ref={navRef}>
+                {pill !== null && (
+                    <span
+                        className={`nav-indicator${pillReady ? " nav-indicator--glide" : ""}`}
+                        style={{ width: pill.w, height: pill.h, transform: `translate(${pill.x}px, ${pill.y}px)` }}
+                        aria-hidden="true"
+                    />
+                )}
                 <button
                     type="button"
                     className={`nav-item ${activeTab === "overview" ? "nav-item--active" : ""}`}

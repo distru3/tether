@@ -1,5 +1,7 @@
 import type { UsageRowDto } from "../types/generated/UsageRowDto";
 import type { CatalogDto } from "../types/generated/CatalogDto";
+import type { DaySummaryDto } from "../types/generated/DaySummaryDto";
+import { useOf } from "../budgets";
 import { useTranslation } from "react-i18next";
 import { formatDuration } from "../format";
 import { hueForApp } from "../todayModel";
@@ -9,8 +11,12 @@ interface UsageAsideProps {
   entries: UsageRowDto[];
   total: number;
   catalog?: CatalogDto | null;
-  onCategorize?: (appId: number, appName: string, primaryId: number | null, tagIds: number[]) => void;
-  onOpenAppDirectory?: () => void;
+  /** For extra time running on an app's budget. */
+  summary?: DaySummaryDto | null;
+  /** Open the Apps view at this app, to change where it belongs. */
+  onOpenApp?: (appName: string) => void;
+  /** Open the Apps view. */
+  onOpenApps?: () => void;
 }
 
 /**
@@ -18,7 +24,7 @@ interface UsageAsideProps {
  * counts toward (as on the day strip); the category is a neutral button that
  * opens the categorize dialog.
  */
-export function UsageAside({ entries, total, catalog = null, onCategorize, onOpenAppDirectory }: UsageAsideProps) {
+export function UsageAside({ entries, total, catalog = null, summary = null, onOpenApp, onOpenApps }: UsageAsideProps) {
   const { t } = useTranslation();
   const ranked = [...entries].sort((a, b) => b.seconds - a.seconds).slice(0, 5);
   const max = Math.max(ranked[0]?.seconds ?? 0, 1);
@@ -27,8 +33,8 @@ export function UsageAside({ entries, total, catalog = null, onCategorize, onOpe
     <section className="tt-card tt-usage" aria-labelledby="usage-title">
       <div className="tt-card-head">
         <h2 id="usage-title" className="tt-card-title">{t("usage.mostUsed")}</h2>
-        {onOpenAppDirectory && (
-          <button type="button" className="tt-link" onClick={onOpenAppDirectory} title={t("usage.allAppsHint")}>
+        {onOpenApps && (
+          <button type="button" className="tt-link" onClick={onOpenApps} title={t("usage.allAppsHint")}>
             {t("usage.allApps")}
           </button>
         )}
@@ -43,13 +49,14 @@ export function UsageAside({ entries, total, catalog = null, onCategorize, onOpe
             const appObj = catalog?.apps.find((a) => a.id === entry.id);
             const category = appObj ? catalog?.categories.find((c) => c.id === appObj.primary_category) : null;
             const catName = category?.name ?? t("categorize.uncategorized");
-            const { hue } = hueForApp(entry.id, catalog);
+            const { hue, limit } = hueForApp(entry.id, catalog);
+            const extraUntil = limit ? useOf(summary, limit.target)?.timer_expires_utc ?? null : null;
             return (
               <li key={entry.id} className={`tt-usage-row tt-hue-${hue}`}>
                 <div className="tt-usage-line">
                   <span className="tt-usage-name">
                     <strong>{entry.label}</strong>
-                    {entry.timer_expires_utc && <LiveTimer expiresUtc={entry.timer_expires_utc} showLabel label="+15m" />}
+                    {extraUntil && <LiveTimer expiresUtc={extraUntil} showLabel label="+15m" />}
                   </span>
                   <span className="tt-usage-time">{formatDuration(entry.seconds)}</span>
                 </div>
@@ -58,11 +65,11 @@ export function UsageAside({ entries, total, catalog = null, onCategorize, onOpe
                 </div>
                 <div className="tt-usage-sub">
                   <span>{t("usage.shareOfDay", { percent })}</span>
-                  {onCategorize ? (
+                  {onOpenApp ? (
                     <button
                       type="button"
                       className="tt-usage-cat"
-                      onClick={() => onCategorize(entry.id, entry.label, appObj?.primary_category ?? null, appObj?.tags ?? [])}
+                      onClick={() => onOpenApp(entry.label)}
                       title={t("usage.changeCategory")}
                     >
                       {catName}

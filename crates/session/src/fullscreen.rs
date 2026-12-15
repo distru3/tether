@@ -80,11 +80,7 @@ pub(crate) fn is_window_rect_fullscreen(
     // unmaximized windows explicitly sized to cover the entire monitor.
     let is_maximized = (style & WS_MAXIMIZE.0) != 0;
     let has_caption = (style & WS_CAPTION.0) == WS_CAPTION.0;
-    if is_maximized && has_caption {
-        return false;
-    }
-
-    true
+    !(is_maximized && has_caption)
 }
 
 #[cfg(windows)]

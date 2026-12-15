@@ -3,7 +3,8 @@
  * the day strip and the budget tiles. No React, no clock reads: callers pass
  * `now`, so the numbers are testable and the screen re-renders each minute.
  */
-import { hueFor, type BudgetHue } from "./budgetHue";
+import { hueFor, hueForCategory, type BudgetHue } from "./budgetHue";
+import { holds, useOf } from "./budgets";
 import { dayKeyToDate, shiftDay } from "./format";
 import type { CatalogDto } from "./types/generated/CatalogDto";
 import type { DaySummaryDto } from "./types/generated/DaySummaryDto";
@@ -64,19 +65,19 @@ function statusFor(left: number, budget: number): BudgetStatus {
     return "plenty";
 }
 
-/** Apps that belong to a category limit: primary category or a tag. */
-function inCategory(catalog: CatalogDto | null, appId: number, categoryId: number): boolean {
+/** Whether an app is in a budget (docs/adr/0008). */
+function inBudget(catalog: CatalogDto | null, appId: number, limit: LimitDto): boolean {
     const app = catalog?.apps.find((a) => a.id === appId);
-    return app !== undefined && (app.primary_category === categoryId || app.tags.includes(categoryId));
+    return app !== undefined && holds(limit.members, app);
 }
 
 /**
- * One tile per enabled app or category limit, in the catalog's order. The
- * total-screen-time limit is the ring, not a tile.
+ * One tile per enabled budget, in the catalog's order. The total-screen-time
+ * limit is the ring, not a tile.
  *
- * Time left uses the agent's own arithmetic: a usage row's `limit_seconds`
- * is set so that `limit_seconds - seconds` is exactly what is left (weekday
- * overrides applied, tagged apps counted). Without a row nothing was used.
+ * Time used is the agent's own count (`DaySummaryDto.budgets`): weekday
+ * overrides applied and every app the budget holds counted once. Without
+ * an entry nothing was used.
  */
 export function budgetStates(
     catalog: CatalogDto | null,
@@ -91,15 +92,14 @@ export function budgetStates(
         if (!limit.enabled || limit.target.kind === "total") continue;
         const target = limit.target;
         const budget = minutesOn(limit, weekday) * 60;
-        const rows = target.kind === "app" ? summary?.apps : summary?.categories;
-        const row = rows?.find((r) => r.id === target.id);
-        const left = Math.max(0, row && row.limit_seconds !== null ? row.limit_seconds - row.seconds : budget);
-        const used = Math.max(0, budget - left);
-        const expires = row?.timer_expires_utc ? new Date(row.timer_expires_utc) : null;
+        const use = useOf(summary, target);
+        const used = Math.max(0, use?.used_seconds ?? 0);
+        const left = Math.max(0, budget - used);
+        const expires = use?.timer_expires_utc ? new Date(use.timer_expires_utc) : null;
         const extended = expires !== null && expires.getTime() > now.getTime();
         const apps = (summary?.apps ?? [])
             .filter((a) => a.seconds > 0)
-            .filter((a) => (target.kind === "app" ? a.id === target.id : inCategory(catalog, a.id, target.id)))
+            .filter((a) => inBudget(catalog, a.id, limit))
             .sort((a, b) => b.seconds - a.seconds)
             .slice(0, 3)
             .map((a) => a.label);
@@ -134,14 +134,17 @@ export function totalState(catalog: CatalogDto | null, summary: DaySummaryDto | 
 
 // -------------------------------------------------------------- day strip
 
-/** Which budget's colour an app's use takes on the strip. */
+/**
+ * The colour an app's use takes in charts: the budget it counts toward, else
+ * its own category's colour, so Games look like games with or without a budget.
+ */
 export function hueForApp(appId: number, catalog: CatalogDto | null): { hue: BudgetHue; limit: LimitDto | null } {
-    const limits = (catalog?.limits ?? []).filter((l) => l.enabled);
-    const own = limits.find((l) => l.target.kind === "app" && l.target.id === appId);
-    if (own) return { hue: hueFor(own.target, catalog), limit: own };
-    const cat = limits.find((l) => l.target.kind === "category" && inCategory(catalog, appId, l.target.id));
-    if (cat) return { hue: hueFor(cat.target, catalog), limit: cat };
-    return { hue: "other", limit: null };
+    const limits = (catalog?.limits ?? []).filter((l) => l.enabled && l.target.kind === "group");
+    // A budget holding the app by hand is about that app; prefer it.
+    const own = limits.find((l) => l.members.added.includes(appId));
+    const held = own ?? limits.find((l) => inBudget(catalog, appId, l));
+    if (held) return { hue: hueFor(held.target, catalog), limit: held };
+    return { hue: hueForCategory(catalog?.apps.find((a) => a.id === appId)?.primary_category, catalog), limit: null };
 }
 
 export interface StripSegment {

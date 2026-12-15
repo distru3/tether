@@ -1,5 +1,5 @@
 /**
- * Pure derivations for the Activity page: a week of days split by budget,
+ * Pure derivations for the Activity page: a week of days split by hue,
  * how each budget did over the week, and the week's most used apps.
  * Callers pass `now` and the day summaries; nothing here reads the clock.
  */
@@ -10,17 +10,20 @@ import type { CatalogDto } from "./types/generated/CatalogDto";
 import type { DaySummaryDto } from "./types/generated/DaySummaryDto";
 import type { LimitDto } from "./types/generated/LimitDto";
 
-/** The order budget colours stack in, bottom to top. */
-export const STACK_ORDER: BudgetHue[] = ["other", "video", "social", "games"];
+/**
+ * The order hues stack in, bottom to top. Neighbours were checked to stay
+ * apart under colour blindness (video/browse/chat/social/games/work/music).
+ */
+export const STACK_ORDER: BudgetHue[] = ["other", "video", "browse", "chat", "social", "games", "work", "music"];
 
 /** The seven day keys ending at `endDay`, oldest first. */
 export function weekDays(endDay: number): number[] {
     return Array.from({ length: 7 }, (_, i) => shiftDay(endDay, i - 6));
 }
 
-/** Seconds of use per budget colour on one day. */
+/** Seconds of use per hue on one day (see `hueForApp`). */
 export function dayByHue(summary: DaySummaryDto | null | undefined, catalog: CatalogDto | null): Record<BudgetHue, number> {
-    const out: Record<BudgetHue, number> = { games: 0, social: 0, video: 0, total: 0, other: 0 };
+    const out: Record<BudgetHue, number> = { games: 0, social: 0, video: 0, music: 0, chat: 0, work: 0, browse: 0, total: 0, other: 0 };
     for (const row of summary?.apps ?? []) {
         out[hueForApp(row.id, catalog).hue] += row.seconds;
     }
@@ -111,6 +114,32 @@ export function weekTopApps(
     return [...totals.values()].filter((t) => t.seconds > 0).sort((a, b) => b.seconds - a.seconds).slice(0, limit);
 }
 
+/** One app's use on each of `days` (0 where it wasn't used or didn't load). */
+export function appWeekSeries(summaries: ReadonlyMap<number, DaySummaryDto>, days: number[], appId: number): number[] {
+    return days.map((d) => summaries.get(d)?.apps.find((a) => a.id === appId)?.seconds ?? 0);
+}
+
+export interface DayApp {
+    id: number;
+    label: string;
+    seconds: number;
+    hue: BudgetHue;
+}
+
+/** A day's apps, most used first, each with the hue it is drawn in. */
+export function dayApps(summary: DaySummaryDto | null | undefined, catalog: CatalogDto | null): DayApp[] {
+    return (summary?.apps ?? [])
+        .filter((a) => a.seconds > 0)
+        .map((a) => ({ id: a.id, label: a.label, seconds: a.seconds, hue: hueForApp(a.id, catalog).hue }))
+        .sort((a, b) => b.seconds - a.seconds);
+}
+
+/** Average of the given day totals, or null with nothing to average. */
+export function dailyAverage(totals: number[]): number | null {
+    const used = totals.filter((s) => s > 0);
+    return used.length > 0 ? Math.round(used.reduce((a, b) => a + b, 0) / used.length) : null;
+}
+
 /** A tidy top for the chart's scale: the next whole hour above the data. */
 export function chartMaxSeconds(values: number[]): number {
     const max = Math.max(3600, ...values);
@@ -157,7 +186,7 @@ export function suggestBudget(
         if (kind !== undefined && kind !== "limitable") continue;
         if (hueForApp(appId, catalog).limit !== null) continue;
         // A switched-off budget of its own: the person already decided.
-        if (catalog.limits.some((l) => l.target.kind === "app" && l.target.id === appId)) continue;
+        if (catalog.limits.some((l) => l.members.added.includes(appId))) continue;
         best = { appId, label, avgSeconds };
     }
     return best;

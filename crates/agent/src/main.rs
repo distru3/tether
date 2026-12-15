@@ -19,7 +19,6 @@
 //! updates the shared "last focused app" fact, which the evaluation tick feeds
 //! into the enforcer exactly as the old sampler did.
 
-mod classify;
 mod cli;
 mod enforcer;
 mod family_dns;
@@ -29,6 +28,7 @@ mod platform;
 mod policy;
 mod sampler;
 mod service;
+mod sorting;
 mod supervisor;
 
 use std::path::{Path, PathBuf};
@@ -244,7 +244,13 @@ fn run_daemon(mode_label: &'static str) -> Result<()> {
     );
 
     let uncategorized = {
-        let guard = lock_db(&db);
+        let mut guard = lock_db(&db);
+        // A new app list sorts again what the old one placed (docs/adr/0007).
+        match sorting::classify_stale(&mut guard) {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(apps = n, "sorted apps with the current app list"),
+            Err(e) => tracing::warn!(error = %e, "sorting apps with the current app list failed"),
+        }
         guard
             .category_id(st_core::category::UNCATEGORIZED_SLUG)
             .context("uncategorized category missing; database seed failed")?
@@ -268,9 +274,9 @@ fn run_daemon(mode_label: &'static str) -> Result<()> {
         blocks_encrypted_dns: false,
     };
 
-    // The process controller is no longer used by the sampler (M2.5 removed
-    // the freeze); only the IPC server needs it, for the overlay's "Quit"
-    // action. Move it out of the backends and share it behind a lock.
+    // Only the IPC server uses the process controller, for the block
+    // screen's "Close" action. Move it out of the backends and share it
+    // behind a lock.
     let processes = Arc::new(Mutex::new(
         backends
             .processes
@@ -329,6 +335,12 @@ fn run_main_loop(
     // Only the development fallback owns a sampler; report ingestion replaces
     // it otherwise. It keeps the startup day boundary (dev-only path).
     let mut sampler = self_sampling.then(|| Sampler::new(day_start_minutes));
+    // The dev fallback records under the agent's own account.
+    let own_account = if self_sampling {
+        own_account(&db, clock.now_utc())
+    } else {
+        st_core::model::AccountId::NOBODY
+    };
     let mut guard = ClockGuard::new(&*clock, Duration::seconds(CLOCK_TOLERANCE_SECS));
     let mut enforcer = Enforcer::new();
     let mut tracker_error_logged = false;
@@ -401,7 +413,7 @@ fn run_main_loop(
                 }
             };
             for pending in sampler.observe(now, tz_offset, window.as_ref(), idle, verdict) {
-                persist_pending(&db, &pending, uncategorized, now);
+                persist_pending(&db, own_account, &pending, uncategorized, now);
             }
         }
 
@@ -439,9 +451,23 @@ fn run_main_loop(
                 seconds = pending.duration_secs(),
                 "flushing final interval on shutdown"
             );
-            persist_pending(&db, &pending, uncategorized, clock.now_utc());
+            persist_pending(&db, own_account, &pending, uncategorized, clock.now_utc());
         }
     }
+}
+
+/// The account this agent process runs as, for the dev self-sampling path.
+fn own_account(db: &Arc<Mutex<Db>>, now: DateTime<Utc>) -> st_core::model::AccountId {
+    #[cfg(windows)]
+    {
+        if let Ok(user) = st_win32::account::process_user(std::process::id()) {
+            if let Ok(id) = lock_db(db).ensure_account(&user.sid, &user.name, now) {
+                return id;
+            }
+        }
+    }
+    let _ = (db, now);
+    st_core::model::AccountId::NOBODY
 }
 
 /// Start the session helper in the console user's session. Called by the
@@ -509,11 +535,11 @@ fn evaluate_limits(
 
     // With sampling moved to the session helper, the focused app arrives via
     // reported observations; nothing to evaluate when reports went quiet.
-    let focus = ipc.live.focus_key(clock.now_utc());
+    let focused = ipc.live.focused(clock.now_utc());
     let result = enforcer.tick(
         &mut lock_db(db),
         &engine,
-        focus.as_ref(),
+        &focused,
         now,
         tz_offset,
         day_start_minutes,
@@ -530,6 +556,7 @@ fn evaluate_limits(
 /// produce identical rows.
 fn persist(
     db: &mut Db,
+    account: st_core::model::AccountId,
     pending: &PendingInterval,
     default_category: i64,
     now: DateTime<Utc>,
@@ -542,31 +569,13 @@ fn persist(
         now,
     )?;
 
-    // Auto-classify an app the first time it is seen: only when it still sits in
-    // the default (uncategorized) bucket and no human has overridden it. The
-    // check is cheap and idempotent, so already-classified apps are untouched.
-    let (primary, user_classified, display_name, publisher) = db.app_metadata(app_id)?;
-    if !user_classified && primary == default_category {
-        if let Some(classification) =
-            classify::classify(&pending.key, Some(&display_name), publisher.as_deref())
-        {
-            let primary_id = db.category_id(classification.primary)?;
-            let mut tags = Vec::with_capacity(classification.tags.len());
-            for tag in classification.tags {
-                tags.push(db.category_id(tag)?);
-            }
-            db.set_app_categories(app_id, primary_id, &tags, false)?;
-            tracing::debug!(
-                app = %pending.key,
-                primary = classification.primary,
-                "auto-classified app"
-            );
-        }
-    }
+    // Sort it with the current app list unless that already happened or a
+    // person sorted it (docs/adr/0007).
+    sorting::classify_if_due(db, app_id)?;
 
     db.record_interval(&st_core::model::UsageInterval {
         subject: SubjectRef::App(app_id),
-        session_id: "default".into(),
+        account,
         start: pending.start,
         end: pending.end,
         day_key: pending.day,
@@ -583,11 +592,12 @@ fn persist(
 
 fn persist_pending(
     db: &Arc<Mutex<Db>>,
+    account: st_core::model::AccountId,
     pending: &PendingInterval,
     default_category: i64,
     now: DateTime<Utc>,
 ) {
-    if let Err(e) = persist(&mut lock_db(db), pending, default_category, now) {
+    if let Err(e) = persist(&mut lock_db(db), account, pending, default_category, now) {
         tracing::error!(error = %e, app = %pending.key, "failed to persist interval");
     }
 }

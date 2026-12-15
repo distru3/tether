@@ -1,8 +1,10 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import * as api from "../api";
+import { describeMembers } from "../budgets";
 import { effectClause, targetLabel } from "../format";
+import type { BudgetMembersDto } from "../types/generated/BudgetMembersDto";
 import type { CatalogDto } from "../types/generated/CatalogDto";
 import type { LimitDto } from "../types/generated/LimitDto";
 import type { LimitTargetDto } from "../types/generated/LimitTargetDto";
@@ -41,13 +43,76 @@ const SETTING_LABEL_KEYS: Record<string, string> = {
 };
 
 export interface EditorRequest {
-    target: LimitTargetDto | null;
+    /** The budget being edited; null for a new one. */
     limit: LimitDto | null;
+    /** What a new budget starts with (e.g. one app, from a suggestion). */
+    preset: BudgetMembersDto | null;
 }
+
+/** One app to sort: into `primary`, or back to automatic with `null`. */
+export interface AppMove {
+    id: number;
+    name: string;
+    primary: number | null;
+}
+
+/** What the budget editor asks to save. */
+export interface EditorDraft {
+    kind: "group" | "total";
+    /** The budget's own name; null to name it from what it holds. */
+    name: string | null;
+    members: BudgetMembersDto;
+    minutes: number;
+    weekdayMinutes: api.WeekdayMinutes;
+    enabled: boolean;
+}
+
+function sameMembers(a: BudgetMembersDto, b: BudgetMembersDto): boolean {
+    const same = (x: number[], y: number[]) => x.length === y.length && [...x].sort().every((v, i) => v === [...y].sort()[i]);
+    return same(a.categories, b.categories) && same(a.added, b.added) && same(a.left_out, b.left_out);
+}
+
+/** How long one PIN entry keeps the window unlocked (docs/adr/0006). */
+export const UNLOCK_MS = 10 * 60 * 1000;
 
 export function useLedgerActions(deps: Deps) {
     const { t } = useTranslation();
     const [busy, setBusy] = useState(false);
+
+    // One grown-up unlock: the PIN, in memory only, until it runs out, the
+    // window is hidden, or someone presses Lock. The agent still checks it
+    // on every request; this only saves typing it again.
+    const unlockRef = useRef<{ pin: string; until: number } | null>(null);
+    const [unlockedUntil, setUnlockedUntil] = useState<number | null>(null);
+    const lock = useCallback(() => {
+        unlockRef.current = null;
+        setUnlockedUntil(null);
+    }, []);
+    const unlockWith = useCallback((pin: string) => {
+        if (!pin || !depsRef.current.pinConfigured) return;
+        const until = Date.now() + UNLOCK_MS;
+        unlockRef.current = { pin, until };
+        setUnlockedUntil(until);
+    }, []);
+    /** The unlocked PIN, if the unlock still holds. */
+    const heldPin = useCallback((): string | null => {
+        const held = unlockRef.current;
+        if (held && held.until > Date.now()) return held.pin;
+        if (held) lock();
+        return null;
+    }, [lock]);
+    useEffect(() => {
+        if (unlockedUntil === null) return;
+        const timer = window.setTimeout(lock, Math.max(0, unlockedUntil - Date.now()));
+        return () => window.clearTimeout(timer);
+    }, [unlockedUntil, lock]);
+    useEffect(() => {
+        const onVisibility = () => {
+            if (document.visibilityState === "hidden") lock();
+        };
+        document.addEventListener("visibilitychange", onVisibility);
+        return () => document.removeEventListener("visibilitychange", onVisibility);
+    }, [lock]);
 
     const [editor, setEditor] = useState<EditorRequest | null>(null);
     const [gate, setGate] = useState<GateRequest | null>(null);
@@ -83,7 +148,10 @@ export function useLedgerActions(deps: Deps) {
 
     const attempt = useCallback(
         (label: string, makeOp: (pin: string) => Promise<void>) => {
-            if (depsRef.current.pinConfigured) {
+            const held = depsRef.current.pinConfigured ? heldPin() : null;
+            if (held !== null) {
+                runExclusive(() => makeOp(held));
+            } else if (depsRef.current.pinConfigured) {
                 setGateError(null);
                 const request = { label, run: makeOp };
                 gateRef.current = request;
@@ -92,7 +160,7 @@ export function useLedgerActions(deps: Deps) {
                 runExclusive(() => makeOp(""));
             }
         },
-        [runExclusive],
+        [runExclusive, heldPin],
     );
 
     /**
@@ -103,17 +171,21 @@ export function useLedgerActions(deps: Deps) {
      */
     const guarded = useCallback(
         async (label: string, op: (pin?: string) => Promise<void>): Promise<void> => {
+            const held = heldPin();
             try {
-                await op(undefined);
+                await op(held ?? undefined);
             } catch (error) {
                 if (api.errorCode(error) !== "bad_pin") throw error;
+                // A held PIN that stopped working (changed elsewhere) ends
+                // the unlock; ask again.
+                if (held !== null) lock();
                 setGateError(null);
                 const request: GateRequest = { label, run: (pin) => op(pin) };
                 gateRef.current = request;
                 setGate(request);
             }
         },
-        [],
+        [heldPin, lock],
     );
 
     const submitGate = useCallback(
@@ -122,13 +194,19 @@ export function useLedgerActions(deps: Deps) {
             if (!request || busyRef.current) return;
             runExclusive(async () => {
                 await request.run(pin);
+                unlockWith(pin);
                 gateRef.current = null;
                 setGate(null);
                 setGateError(null);
             });
         },
-        [runExclusive],
+        [runExclusive, unlockWith],
     );
+
+    /** Ask for the PIN only to unlock (the child view's Unlock button). */
+    const unlock = useCallback(() => {
+        attempt(t("pinGate.unlock"), (pin) => (pin ? api.verifyPin(pin) : Promise.resolve()));
+    }, [attempt, t]);
 
     const cancelGate = useCallback(() => {
         if (busyRef.current) return;
@@ -137,15 +215,14 @@ export function useLedgerActions(deps: Deps) {
         setGateError(null);
     }, []);
 
-    const openEditor = useCallback((target: LimitTargetDto | null, limit: LimitDto | null) => {
-        const next = { target, limit };
+    const openEditor = useCallback((limit: LimitDto | null, preset: BudgetMembersDto | null = null) => {
+        const next = { limit, preset };
         editorRef.current = next;
         setEditor(next);
     }, []);
 
     const startNewOrder = useCallback(() => {
-        // Null target: the editor shows its picker (total / category / app).
-        openEditor(null, null);
+        openEditor(null);
     }, [openEditor]);
 
     const closeEditor = useCallback(() => {
@@ -154,16 +231,41 @@ export function useLedgerActions(deps: Deps) {
     }, []);
 
     const submitEditor = useCallback(
-        (target: LimitTargetDto, minutes: number, weekdayMinutes: api.WeekdayMinutes, enabled: boolean) => {
+        (draft: EditorDraft) => {
             if (busyRef.current) return;
-            attempt(t("pinGate.applyOrder", { target: targetLabel(target, depsRef.current.catalog) }), async (pin) => {
-                const effective = await api.setLimit(target, minutes, weekdayMinutes, enabled, pin);
+            const existing = editorRef.current?.limit ?? null;
+            const catalog = depsRef.current.catalog;
+            const label =
+                draft.kind === "total"
+                    ? t("limitEditor.totalScreenTime")
+                    : draft.name ?? describeMembers(draft.members, catalog);
+            attempt(t("pinGate.applyOrder", { target: label }), async (pin) => {
+                let effective: string;
+                if (draft.kind === "total") {
+                    effective = await api.setLimit({ kind: "total" }, draft.minutes, draft.weekdayMinutes, draft.enabled, pin);
+                } else if (existing === null || existing.target.kind !== "group") {
+                    effective = await api.createBudget(draft.name, draft.members, draft.minutes, draft.weekdayMinutes, pin);
+                } else {
+                    // Which apps it holds applies at once; minutes may wait
+                    // for the cooldown, so their answer is the one shown.
+                    effective = new Date().toISOString();
+                    if (draft.name !== existing.name || !sameMembers(draft.members, existing.members)) {
+                        effective = await api.setBudgetApps(existing.target.id, draft.name, draft.members, pin);
+                    }
+                    const timeChanged =
+                        draft.minutes !== existing.default_minutes ||
+                        draft.enabled !== existing.enabled ||
+                        draft.weekdayMinutes.some((m, i) => m !== existing.weekday_minutes[i]);
+                    if (timeChanged) {
+                        effective = await api.setLimit(existing.target, draft.minutes, draft.weekdayMinutes, draft.enabled, pin);
+                    }
+                }
                 depsRef.current.notify("success", t("actions.orderRecorded") + effectClause(effective));
                 depsRef.current.invalidate();
                 closeEditor();
             });
         },
-        [attempt, closeEditor],
+        [attempt, closeEditor, t],
     );
 
     const toggleLimit = useCallback(
@@ -215,7 +317,7 @@ export function useLedgerActions(deps: Deps) {
     const override = useCallback(
         (row: UsageRowDto) => {
             attempt(t("pinGate.grantMinutes", { target: row.label }), async (pin) => {
-                await api.grantOverride({ kind: "app", id: row.id }, api.OVERRIDE_SECONDS, pin);
+                await api.extendApp(row.id, api.OVERRIDE_SECONDS, pin);
                 depsRef.current.notify("success", t("actions.minutesGranted", { app: row.label }));
             });
         },
@@ -227,56 +329,46 @@ export function useLedgerActions(deps: Deps) {
 
     const submitPinSetup = useCallback(async (newPin: string, currentPin: string) => {
         const reply = await api.setPin(newPin, currentPin.length > 0 ? currentPin : null);
+        // A held PIN is the old one now.
+        lock();
         depsRef.current.notify("success", t("actions.pinSaved"));
         // The dialog stays open to display the one-time recovery code; it
         // closes when the user confirms they wrote the code down.
         return reply;
-    }, []);
+    }, [lock]);
 
-    const [categorizeTarget, setCategorizeTarget] = useState<{
-        appId: number;
-        appName: string;
-        primaryId: number | null;
-        tagIds: number[];
-    } | null>(null);
-
-    const openCategorize = useCallback(
-        (appId: number, appName: string, primaryId: number | null, tagIds: number[]) => {
-            setCategorizeTarget({ appId, appName, primaryId, tagIds });
-        },
-        [],
-    );
-
-    const closeCategorize = useCallback(() => setCategorizeTarget(null), []);
-
-    const submitCategorize = useCallback(
-        (primaryId: number, tagIds: number[]) => {
-            if (categorizeTarget === null) return;
-            const target = categorizeTarget;
+    /**
+     * Put each app in its category (`primary`), or hand it back to automatic
+     * sorting (`null`). One PIN prompt covers them all (docs/adr/0007).
+     */
+    const sortApps = useCallback(
+        (apps: AppMove[], onDone?: () => void) => {
+            const first = apps[0];
+            if (first === undefined) return;
+            const label =
+                apps.length === 1
+                    ? t("pinGate.recategorize", { app: first.name })
+                    : t("pinGate.recategorizeMany", { count: apps.length });
             runExclusive(() =>
-                guarded(t("pinGate.recategorize", { app: target.appName }), async (pin) => {
-                    await api.categorizeApp(target.appId, primaryId, tagIds, pin);
-                    depsRef.current.notify("success", t("actions.categorized", { app: target.appName }));
+                guarded(label, async (pin) => {
+                    for (const app of apps) {
+                        await api.categorizeApp(app.id, app.primary, [], pin);
+                    }
+                    depsRef.current.notify(
+                        "success",
+                        apps.length === 1 && first.primary === null
+                            ? t("actions.resetAutoDetect", { app: first.name })
+                            : apps.length === 1
+                              ? t("actions.categorized", { app: first.name })
+                              : t("actions.categorizedMany", { count: apps.length }),
+                    );
                     depsRef.current.invalidate();
-                    setCategorizeTarget(null);
+                    onDone?.();
                 }),
             );
         },
-        [categorizeTarget, runExclusive, guarded],
+        [runExclusive, guarded, t],
     );
-
-    const resetCategorize = useCallback(() => {
-        if (categorizeTarget === null) return;
-        const target = categorizeTarget;
-        runExclusive(() =>
-            guarded(t("pinGate.recategorize", { app: target.appName }), async (pin) => {
-                await api.categorizeApp(target.appId, null, [], pin);
-                depsRef.current.notify("info", t("actions.resetAutoDetect", { app: target.appName }));
-                depsRef.current.invalidate();
-                setCategorizeTarget(null);
-            }),
-        );
-    }, [categorizeTarget, runExclusive, guarded]);
 
     const setSetting = useCallback(async (key: string, value: string) => {
         const labelKey = SETTING_LABEL_KEYS[key];
@@ -300,13 +392,16 @@ export function useLedgerActions(deps: Deps) {
     return {
         attempt,
         guarded,
+        /** Epoch ms the unlock ends, or null while locked. */
+        unlockedUntil,
+        unlock,
+        lock,
         busy,
         setSetting,
         editor,
         gate,
         gateError,
         pinSetupOpen,
-        categorizeTarget,
         openEditor,
         startNewOrder,
         closeEditor,
@@ -320,9 +415,6 @@ export function useLedgerActions(deps: Deps) {
         openPinSetup,
         closePinSetup,
         submitPinSetup,
-        openCategorize,
-        closeCategorize,
-        submitCategorize,
-        resetCategorize,
+        sortApps,
     };
 }

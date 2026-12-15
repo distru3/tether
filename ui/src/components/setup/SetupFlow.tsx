@@ -6,7 +6,8 @@ import * as api from "../../api";
 import { formatDuration } from "../../format";
 import { clockLabel } from "../../limitText";
 import type { BudgetHue } from "../../budgetHue";
-import type { LimitTargetDto } from "../../types/generated/LimitTargetDto";
+import type { AccountDto } from "../../types/generated/AccountDto";
+import { categoriesOf, NO_MEMBERS, type GroupSlug } from "../../budgets";
 
 type Profile = "self" | "guardian";
 
@@ -18,7 +19,7 @@ interface SetupFlowProps {
 interface Template {
     id: string;
     hue: BudgetHue | "bedtime";
-    /** Category slug, "total", or "bedtime" for the schedule. */
+    /** A group (docs/adr/0008), "total", or "bedtime" for the schedule. */
     target: string;
     defaultMinutes: number;
     /** Monday-first; null = same as default. */
@@ -31,8 +32,8 @@ const WEEKENDS_AT = (weekend: number) => [null, null, null, null, null, weekend,
 
 const TEMPLATES: Template[] = [
     { id: "games", hue: "games", target: "games", defaultMinutes: 60, weekdays: WEEKENDS_AT(120), on: true },
-    { id: "social", hue: "social", target: "social-media", defaultMinutes: 30, weekdays: [null, null, null, null, null, null, null], on: true },
-    { id: "video", hue: "video", target: "video-streaming", defaultMinutes: 90, weekdays: [null, null, null, null, null, null, null], on: true },
+    { id: "social", hue: "social", target: "social", defaultMinutes: 30, weekdays: [null, null, null, null, null, null, null], on: true },
+    { id: "video", hue: "video", target: "video", defaultMinutes: 90, weekdays: [null, null, null, null, null, null, null], on: true },
     { id: "bedtime", hue: "bedtime", target: "bedtime", defaultMinutes: 0, weekdays: [], on: true },
     { id: "total", hue: "total", target: "total", defaultMinutes: 240, weekdays: [null, null, null, null, null, null, null], on: false },
 ];
@@ -51,12 +52,17 @@ export function SetupFlow({ onComplete }: SetupFlowProps) {
     const [notice, setNotice] = useState<string | null>(null);
     const [pinConfigured, setPinConfigured] = useState(false);
     const [familyDns, setFamilyDns] = useState(false);
+    // This Windows account, and whether a guardian setting up on their own
+    // account wants it left unlimited (docs/adr/0005-per-account-usage.md).
+    const [ownAccount, setOwnAccount] = useState<AccountDto | null>(null);
+    const [mine, setMine] = useState(true);
 
     useEffect(() => {
         api.getStatus()
             .then((s) => {
                 setPinConfigured(s.pin_configured);
                 setFamilyDns(s.family_dns_enabled);
+                setOwnAccount(s.account);
                 if (s.profile === "guardian") setProfile("guardian");
             })
             .catch(() => {});
@@ -75,9 +81,19 @@ export function SetupFlow({ onComplete }: SetupFlowProps) {
         } catch {
             // A PIN from an earlier install refuses this; the choice can be
             // made later in Settings with the PIN.
-        } finally {
-            setBusy(false);
         }
+        // "Me" limits this account; a guardian's own account is left alone
+        // when they say it is theirs. Other accounts are limited from their
+        // first sign-in either way.
+        const watch = profile === "self" || !mine;
+        if (ownAccount !== null && ownAccount.supervised !== watch) {
+            try {
+                await api.setAccountSupervised(ownAccount.id, watch);
+            } catch {
+                // Needs the PIN from an earlier install; Settings has it too.
+            }
+        }
+        setBusy(false);
         next();
     };
 
@@ -92,18 +108,17 @@ export function SetupFlow({ onComplete }: SetupFlowProps) {
                         await api.createSchedule(t("setup.bedtimeName"), BEDTIME.mask, BEDTIME.start, BEDTIME.end);
                         continue;
                     }
-                    let target: LimitTargetDto;
                     if (tpl.target === "total") {
-                        target = { kind: "total" };
-                    } else {
-                        const id = catalog.categories.find((c) => c.slug === tpl.target)?.id;
-                        if (id === undefined) {
-                            failed += 1;
-                            continue;
-                        }
-                        target = { kind: "category", id };
+                        await api.setLimit({ kind: "total" }, tpl.defaultMinutes, tpl.weekdays, true, "");
+                        continue;
                     }
-                    await api.setLimit(target, tpl.defaultMinutes, tpl.weekdays, true, "");
+                    const categories = categoriesOf(catalog, tpl.target as GroupSlug).map((c) => c.id);
+                    if (categories.length === 0) {
+                        failed += 1;
+                        continue;
+                    }
+                    const members = { ...NO_MEMBERS, categories };
+                    await api.createBudget(null, members, tpl.defaultMinutes, tpl.weekdays, "");
                 } catch {
                     failed += 1;
                 }
@@ -176,6 +191,15 @@ export function SetupFlow({ onComplete }: SetupFlowProps) {
                                 body={t("setup.whoGuardianBody")}
                             />
                         </div>
+                        {profile === "guardian" && ownAccount !== null && (
+                            <label className="tt-check">
+                                <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />
+                                <span>
+                                    <span className="tt-check-title">{t("setup.mineTitle", { name: ownAccount.name })}</span>
+                                    <span className="tt-check-hint">{t("setup.mineHint")}</span>
+                                </span>
+                            </label>
+                        )}
                     </Step>
                 )}
 

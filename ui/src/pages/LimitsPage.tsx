@@ -1,9 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { scrollMainToTop } from "../scrollTop";
 import { useTranslation } from "react-i18next";
+import { cooldownHoursFor } from "../limitRules";
+import { navigate } from "../motion";
 import { Clock3 } from "lucide-react";
 import { addManualBlock, describeError, listManualBlocks } from "../api";
 import { hueFor } from "../budgetHue";
+import { useOf } from "../budgets";
 import { isHiddenDomain } from "../domains";
 import { formatDuration, formatWhen, targetLabel } from "../format";
 import { clockLabel, daysLabel, limitRule } from "../limitText";
@@ -35,15 +38,14 @@ type View = "main" | "schedules" | "websites";
 
 const DOMAINS_IN_CARD = 3;
 
-/** Today's use against today's budget for one limit. */
+/** Today's use against today's budget for one limit, as the agent counts it. */
 function todayUse(limit: LimitDto, summary: DaySummaryDto | null): { used: number; budget: number } {
     const mondayFirst = (new Date().getDay() + 6) % 7;
     const own = (limit.weekday_minutes[mondayFirst] ?? limit.default_minutes) * 60;
+    const use = useOf(summary, limit.target);
+    if (use) return { used: use.used_seconds, budget: use.allowed_seconds };
     if (limit.target.kind === "total") return { used: summary?.total_seconds ?? 0, budget: own };
-    const targetId = limit.target.id;
-    const rows = limit.target.kind === "app" ? summary?.apps : summary?.categories;
-    const row = rows?.find((x) => x.id === targetId);
-    return { used: row?.seconds ?? 0, budget: row?.limit_seconds ?? own };
+    return { used: 0, budget: own };
 }
 
 export function LimitsPage({ catalog, summary, statusInfo, actions, notify, onSetSetting, settingPending }: LimitsPageProps) {
@@ -57,7 +59,7 @@ export function LimitsPage({ catalog, summary, statusInfo, actions, notify, onSe
     if (view === "schedules" || view === "websites") {
         return (
             <div className="tt-page">
-                <button type="button" className="tt-btn tt-btn--outline tt-btn--sm tt-back" onClick={() => setView("main")}>
+                <button type="button" className="tt-btn tt-btn--outline tt-btn--sm tt-back" onClick={() => navigate("back", () => setView("main"))}>
                     {t("limitsPage.backToLimits")}
                 </button>
                 {view === "schedules" ? (
@@ -69,7 +71,8 @@ export function LimitsPage({ catalog, summary, statusInfo, actions, notify, onSe
         );
     }
 
-    const cooldown = statusInfo?.limit_cooldown_hours ?? 24;
+    const cooldown = cooldownHoursFor(statusInfo);
+    const pinIsTheSafeguard = statusInfo?.profile === "guardian" && statusInfo.pin_configured;
     const limits = catalog?.limits ?? [];
     const pending = catalog?.pending_limits ?? [];
 
@@ -79,7 +82,11 @@ export function LimitsPage({ catalog, summary, statusInfo, actions, notify, onSe
                 <div>
                     <h1 className="tt-title">{t("limitsPage.title")}</h1>
                     <p className="tt-sub">
-                        {cooldown > 0 ? t("limitsPage.subtitle", { count: cooldown }) : t("limitsPage.subtitleNoWait")}
+                        {pinIsTheSafeguard
+                            ? t("limitsPage.subtitleGuardian")
+                            : cooldown > 0
+                              ? t("limitsPage.subtitle", { count: cooldown })
+                              : t("limitsPage.subtitleNoWait")}
                     </p>
                 </div>
                 <button type="button" className="tt-btn tt-btn--primary" onClick={actions.startNewOrder} disabled={actions.busy}>
@@ -139,7 +146,7 @@ export function LimitsPage({ catalog, summary, statusInfo, actions, notify, onSe
                                     catalog={catalog}
                                     summary={summary}
                                     busy={actions.busy}
-                                    onEdit={() => actions.openEditor(limit.target, limit)}
+                                    onEdit={() => actions.openEditor(limit)}
                                     onToggle={(next) => actions.toggleLimit(limit, next)}
                                 />
                             ))}
@@ -148,12 +155,12 @@ export function LimitsPage({ catalog, summary, statusInfo, actions, notify, onSe
                 </section>
 
                 <div className="tt-col-side">
-                    <SchedulesCard schedules={downtime.schedules} loading={downtime.loading} onToggle={downtime.toggleSchedule} onManage={() => setView("schedules")} />
+                    <SchedulesCard schedules={downtime.schedules} loading={downtime.loading} onToggle={downtime.toggleSchedule} onManage={() => navigate("forward", () => setView("schedules"))} />
                     <WebsitesCard
                         familyDns={statusInfo?.family_dns_enabled ?? false}
                         familyDnsPending={settingPending("family_dns")}
                         onFamilyDns={(on) => onSetSetting("family_dns", String(on))}
-                        onManage={() => setView("websites")}
+                        onManage={() => navigate("forward", () => setView("websites"))}
                     />
                 </div>
             </div>

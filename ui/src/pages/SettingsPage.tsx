@@ -6,6 +6,7 @@ import { previewAlertSound } from "../api";
 import type { useLedgerActions } from "../hooks/useLedgerActions";
 import type { ThemePreference } from "../hooks/useTheme";
 import type { CatalogDto } from "../types/generated/CatalogDto";
+import type { AccountDto } from "../types/generated/AccountDto";
 import type { StatusDto } from "../types/generated/StatusDto";
 
 type Actions = ReturnType<typeof useLedgerActions>;
@@ -19,9 +20,14 @@ interface SettingsPageProps {
     actions: Actions;
     onSetSetting: (key: string, value: string) => Promise<void>;
     settingPending: (key: string) => boolean;
-    onOpenAppDirectory: () => void;
+    /** Open the Apps view (docs/adr/0007). */
+    onOpenApps: () => void;
     theme: ThemePreference;
     setTheme: (theme: ThemePreference) => void;
+    /** Windows accounts on this PC (docs/adr/0005-per-account-usage.md). */
+    accounts: AccountDto[];
+    /** Watch an account or stop watching it; the caller handles the PIN. */
+    onSetSupervised: (account: AccountDto, supervised: boolean) => void;
 }
 
 const DEFAULT_HOTKEY = "Ctrl+Alt+T";
@@ -102,9 +108,11 @@ export function SettingsPage({
     actions,
     onSetSetting,
     settingPending,
-    onOpenAppDirectory,
+    onOpenApps,
     theme,
     setTheme,
+    accounts,
+    onSetSupervised,
 }: SettingsPageProps) {
     const { t, i18n } = useTranslation();
     const [recordingHotkey, setRecordingHotkey] = useState(false);
@@ -183,7 +191,14 @@ export function SettingsPage({
                                 onChange={(v) => set("strict_mode", String(v))}
                             />
                         </Row>
-                        <Row title={t("settingsPage.cooldown")} hint={t("settingsPage.cooldownHint")}>
+                        <Row
+                            title={t("settingsPage.cooldown")}
+                            hint={
+                                statusInfo?.profile === "guardian" && statusInfo.pin_configured
+                                    ? t("settingsPage.cooldownGuardianHint")
+                                    : t("settingsPage.cooldownHint")
+                            }
+                        >
                             <NumberField
                                 label={t("settingsPage.cooldown")}
                                 value={statusInfo?.limit_cooldown_hours}
@@ -196,6 +211,28 @@ export function SettingsPage({
                         </Row>
                     </div>
                 </section>
+
+                {accounts.length > 0 && (
+                    <section className="tt-card" aria-labelledby="set-accounts">
+                        <h2 id="set-accounts" className="tt-card-title">{t("settingsPage.accounts")}</h2>
+                        <p className="tt-sub">{t("settingsPage.accountsHint")}</p>
+                        <div>
+                            {accounts.map((a) => (
+                                <Row
+                                    key={a.id}
+                                    title={a.is_caller ? t("accounts.you", { name: a.name }) : a.name}
+                                    hint={a.supervised ? t("settingsPage.accountWatched") : t("settingsPage.accountUnwatched")}
+                                >
+                                    <Switch
+                                        checked={a.supervised}
+                                        label={t("settingsPage.accountSwitch", { name: a.name })}
+                                        onChange={(v) => onSetSupervised(a, v)}
+                                    />
+                                </Row>
+                            ))}
+                        </div>
+                    </section>
+                )}
 
                 <section className="tt-card" aria-labelledby="set-timer">
                     <h2 id="set-timer" className="tt-card-title">{t("settingsPage.timer")}</h2>
@@ -328,7 +365,7 @@ export function SettingsPage({
                             title={t("settingsPage.appDirectory")}
                             hint={catalog?.apps.length ? t("categorize.appsDetected", { count: catalog.apps.length }) : t("settingsPage.appDirectoryHint")}
                         >
-                            <button type="button" className="tt-btn tt-btn--outline tt-btn--sm" onClick={onOpenAppDirectory}>
+                            <button type="button" className="tt-btn tt-btn--outline tt-btn--sm" onClick={onOpenApps}>
                                 {t("settingsPage.openApps")}
                             </button>
                         </Row>

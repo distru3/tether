@@ -56,14 +56,26 @@ stored: `light`, `dark`, `system`. Older names migrate (`midnight-cobalt`,
 | Danger text | `#B42318` | `#FFA3B0` |
 | Success text | `#176A52` | `#7FD6BE` |
 
-Budget hues (tile background / fill level / swatch):
+Category hues (tile background / fill level / swatch). They colour budgets
+and every chart of use; an app without a budget takes its category's hue.
 
-| Budget | Light tile | Light fill | Swatch | Dark tile | Dark fill |
-|---|---|---|---|---|---|
-| Games | `#EEE7FF` | `#D6C9FA` | `#8F6CE6` | `#2D2150` | `#46337A` |
-| Social | `#FFE6E0` | — | `#E8705C` | `#3A1F2E` | — |
-| Video | `#DDF4EC` | `#B4E6D7` | `#2FA383` | `#18332E` | `#23504A` |
-| Everything else | — | — | `#B9AFC8` | — | `#8A7CA6` |
+| Hue | Light tile | Light fill | Light swatch | Dark tile | Dark fill | Dark swatch |
+|---|---|---|---|---|---|---|
+| Games | `#EEE7FF` | `#D6C9FA` | `#8F6CE6` | `#2D2150` | `#46337A` | `#A88BEA` |
+| Social | `#FFE6E0` | `#FFCFC4` | `#E8705C` | `#3A1F2E` | `#57283C` | `#F58A78` |
+| Video | `#DDF4EC` | `#B4E6D7` | `#2FA383` | `#18332E` | `#23504A` | `#5CC2A6` |
+| Music | `#FBE4F1` | `#F3C3DF` | `#BF3A8E` | `#3A1B36` | `#58264F` | `#E0559F` |
+| Chat | `#E3ECFA` | `#C2D5F3` | `#1F5FBF` | `#1B2448` | `#26386E` | `#3A72D8` |
+| Work and school | `#FBF3D3` | `#F1E2A0` | `#BB9F00` | `#332B1C` | `#4E4220` | `#D9B92A` |
+| Web browsing | `#F6E9E1` | `#EBCDBB` | `#81411D` | `#34221C` | `#553426` | `#B16D49` |
+| Everything else | `#EEEAF3` | `#DDD6E7` | `#B9AFC8` | `#2A2238` | `#3A3150` | `#8A7CA6` |
+
+The seven colours were checked with a colour-blindness simulation: neighbours
+in a stack (video, browsing, chat, social, games, work, music) stay clearly
+apart; copper was the one family still clear of the other six; a few
+non-neighbour pairs are close for colour-blind readers, so every chart keeps
+its legend and 2px gaps between blocks. Gold is under 3:1 on white, so it
+never carries text.
 
 Orange marks "now" and "attention" (running low, the primary action on the
 block screen). Do not use it for decoration.
@@ -85,12 +97,24 @@ Both fonts are bundled (fontsource); the Tauri CSP blocks remote fonts.
 - Page gutter 40px, card padding 18–24px, gaps 16–22px.
 - Cards are flat on light (1px shadow), bordered on dark. No glass or blur.
 
+## 5a. Motion
+
+Motion shows where things come from and how much there is; it never
+decorates. Pages slide in the direction of travel (forward to the right
+of the nav, back to the left, mirrored in Arabic); content rises into
+place in reading order; amounts (ring, meters, bars, the day strip) grow
+from zero; the nav pill glides between tabs. Easing is `--ease-out` for
+arrivals and `--ease-spring` only for dialogs and the pill. Durations stay
+under half a second. With reduced motion everything is instant.
+Implementation: `docs/UI_SPECIFICATION.md` §2a.
+
 ## 6. Components
 
 - **Ring**: time left of the total budget, orange arc on a tinted track, value
   in Unbounded inside.
 - **Day strip**: 4 am–4 am (follows `day_start_minutes`), usage blocks coloured
-  by budget, grey for apps outside any budget, hatched bedtime, orange "now"
+  by budget, or by the app's category hue when no budget covers it (grey for
+  everything else), hatched bedtime, orange "now"
   line. Every mark sits at its real time; labels are positioned, not spaced.
 - **Budget tile**: tinted card whose lower part fills to the fraction of time
   left. Status pill: "Running low" (orange), "Done for today" (plum), "Plenty
@@ -111,8 +135,9 @@ Both fonts are bundled (fontsource); the Tauri CSP blocks remote fonts.
 |---|---|---|
 | Setup (4 steps) | Who it's for, starting budgets, PIN, websites | Phase 1 |
 | Limits | Every rule in one place | Done; Schedules and Websites subviews on v2 since 2026-10-09 |
-| Budget editor | Change a limit, see when it applies | Done (restyled 2026-10-09) |
+| Budget editor | Choose which apps count (groups, with exceptions) and for how long, see when it applies | Done; budgets are groups of apps (ADR 0008) |
 | Settings | Short groups, About and help | Done |
+| Apps | Put each app where it belongs; the unsorted ones first | Done (ADR 0007 part 4) |
 | Today | Time left, day strip, budget tiles | Done (Phase 2), with the suggestion from last week |
 | Block screen | Pause and choose | Done, with reasons; borrowing waits on a PIN decision |
 | Timer and tray | Glance | Done (Phase 2): timer palette, tray panel |

@@ -4,8 +4,7 @@ import { ShieldOff } from "lucide-react";
 import { UsageAside } from "./components/UsageAside";
 
 import { BlockedBanner } from "./components/BlockedBanner";
-import { CategorizeDialog } from "./components/CategorizeDialog";
-import { AppDirectoryDialog } from "./components/AppDirectoryDialog";
+import { AppsView } from "./components/AppsView";
 import { LimitEditorDialog } from "./components/LimitEditorDialog";
 import { SetupFlow } from "./components/setup/SetupFlow";
 import { PinGate } from "./components/PinGate";
@@ -13,6 +12,7 @@ import { PinSetupDialog } from "./components/PinSetupDialog";
 import { Toasts } from "./components/Toasts";
 import { WeeklyChart } from "./components/WeeklyChart";
 import { Sidebar, type TabKey } from "./components/Sidebar";
+import { navigate } from "./motion";
 import { TitleBar } from "./components/TitleBar";
 import { scrollMainToTop } from "./scrollTop";
 import { BlockOverlay } from "./components/BlockOverlay";
@@ -28,11 +28,18 @@ import { useNowMinute } from "./hooks/useNowMinute";
 import { useTheme } from "./hooks/useTheme";
 import { useToasts } from "./hooks/useToasts";
 
+/** Nav order, for the direction of page transitions. */
+const TAB_ORDER: TabKey[] = ["overview", "limits", "activity", "settings"];
 const FIRST_RUN_KEY = "screentime_first_run_completed";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { describeError, errorCode, runTrayAction } from "./api";
+import { describeError, errorCode, runTrayAction, setAccountSupervised, setViewedAccount, verifyPin } from "./api";
+import { AccountBar } from "./components/AccountBar";
+import { cooldownHoursFor } from "./limitRules";
+import { LockedPage } from "./components/LockedPage";
+import { useAccounts } from "./hooks/useAccounts";
+import type { AccountDto } from "./types/generated/AccountDto";
 
 export function App() {
   // Ensure theme is active and synced across all windows (dashboard & overlay)
@@ -64,6 +71,8 @@ export function App() {
 
 function MainDashboard() {
   const { t } = useTranslation();
+  // Another Windows account on screen (docs/adr/0005); null is our own.
+  const [viewing, setViewing] = useState<number | null>(null);
   const {
     phase,
     statusInfo,
@@ -80,7 +89,7 @@ function MainDashboard() {
     goPrevDay,
     goNextDay,
     goToday,
-  } = useDashboard();
+  } = useDashboard(viewing);
   const now = useNowMinute();
   const { theme, setTheme } = useTheme();
   const { toasts, push, dismiss } = useToasts();
@@ -91,9 +100,56 @@ function MainDashboard() {
     invalidate: refreshCatalog,
     refreshStatus,
   });
+  const ownAccount = statusInfo?.account ?? null;
+  const { accounts, refresh: refreshAccounts } = useAccounts(ownAccount?.id ?? null);
+
+  /** Show another account's screen time; that takes the PIN once. */
+  const viewAccount = (accountId: number | null) => {
+    if (accountId === null || accountId === ownAccount?.id) {
+      setViewedAccount(null);
+      setViewing(null);
+      return;
+    }
+    const name = accounts.find((a) => a.id === accountId)?.name ?? "";
+    actions.attempt(t("pinGate.viewAccount", { name }), async (pin) => {
+      if (pin) await verifyPin(pin);
+      setViewedAccount({ accountId, pin: pin || null });
+      setViewing(accountId);
+    });
+  };
+
+  // One grown-up unlock (docs/adr/0006): minutes left, for the header pill.
+  const unlocked = actions.unlockedUntil !== null;
+  // Re-rendered every minute by `now`; measured against the real clock.
+  const unlockedMinutes = unlocked ? Math.max(1, Math.ceil(((actions.unlockedUntil ?? 0) - Date.now()) / 60_000)) : null;
+  // Someone else's screen time is part of the unlock: locking returns here.
+  useEffect(() => {
+    if (!unlocked && viewing !== null && statusInfo?.pin_configured) {
+      setViewedAccount(null);
+      setViewing(null);
+    }
+  }, [unlocked, viewing, statusInfo?.pin_configured]);
+  // Child view: set up for someone looked after, a PIN set, a watched
+  // account on screen, and no unlock.
+  const shownAccount = viewing === null ? ownAccount : (accounts.find((a) => a.id === viewing) ?? null);
+  const childView =
+    statusInfo?.profile === "guardian" && statusInfo.pin_configured && (shownAccount?.supervised ?? false) && !unlocked;
+
+  /** Watch an account (free) or stop watching it (the agent wants the PIN). */
+  const setSupervised = (account: AccountDto, supervised: boolean) => {
+    actions
+      .guarded(t("pinGate.unwatchAccount", { name: account.name }), async (pin) => {
+        await setAccountSupervised(account.id, supervised, pin);
+        refreshAccounts();
+        void refreshStatus();
+      })
+      .catch((e) => push("error", describeError(e)));
+  };
 
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
-  const [appDirectoryOpen, setAppDirectoryOpen] = useState(false);
+  // The Apps view (docs/adr/0007), over whichever tab opened it.
+  const [appsView, setAppsView] = useState<{ search: string } | null>(null);
+  const openApps = (search = "") => setAppsView({ search });
   const [pendingSettings, setPendingSettings] = useState<Record<string, boolean>>({});
   async function handleUpdateSetting(key: string, value: string) {
     setPendingSettings((prev) => ({ ...prev, [key]: true }));
@@ -125,15 +181,13 @@ function MainDashboard() {
   }
 
   const selectTab = (tab: TabKey) => {
-    const show = () => {
+    setAppsView(null);
+    if (tab === activeTab) return;
+    const direction = TAB_ORDER.indexOf(tab) > TAB_ORDER.indexOf(activeTab) ? "forward" : "back";
+    navigate(direction, () => {
       setActiveTab(tab);
       scrollMainToTop();
-    };
-    if (!document.startViewTransition) {
-      show();
-    } else {
-      document.startViewTransition(show);
-    }
+    });
   };
 
   // Tray actions that loosen protection arrive here so they go through the
@@ -185,6 +239,8 @@ function MainDashboard() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [goPrevDay, goNextDay]);
 
+  // Which tab shows: none while the Apps view is open (never in child view).
+  const tab: TabKey | null = appsView !== null && !childView ? null : activeTab;
   const loading = phase === "connecting" && summary === null;
   const total = summary?.total_seconds ?? 0;
   const apps = (summary?.apps ?? []).filter((row) => row.seconds > 0);
@@ -231,7 +287,9 @@ function MainDashboard() {
           blockedCount={blockedCount}
           focusActive={false}
           activeLimitsCount={activeLimitsCount}
-          showDayPicker={activeTab === "overview"}
+          showDayPicker={tab === "overview"}
+          unlockedMinutes={unlockedMinutes}
+          onLock={actions.lock}
         />
 
         <Toasts toasts={toasts} dismiss={dismiss} />
@@ -255,9 +313,27 @@ function MainDashboard() {
               </div>
             )}
 
-            {activeTab === "overview" && (
-              <div style={{ animation: "fade-in-scale 0.3s cubic-bezier(0.2, 0, 0, 1)" }}>
+            {tab === null && appsView !== null && (
+              <div className="tab-page">
+                <AppsView
+                  catalog={catalog}
+                  actions={actions}
+                  initialSearch={appsView.search}
+                  viewedAccount={viewing}
+                  onBack={() => setAppsView(null)}
+                />
+              </div>
+            )}
+
+            {(tab === "overview" || tab === "activity") && (
+              <AccountBar accounts={accounts} own={ownAccount} viewing={viewing} onView={viewAccount} />
+            )}
+
+            {tab === "overview" && (
+              <div className="tab-page">
                 <TodayPage
+                  viewedAccount={viewing}
+                  locked={childView}
                   summary={summary}
                   catalog={catalog}
                   statusInfo={statusInfo}
@@ -291,8 +367,9 @@ function MainDashboard() {
                           entries={apps}
                           total={total}
                           catalog={catalog}
-                          onCategorize={actions.openCategorize}
-                          onOpenAppDirectory={() => setAppDirectoryOpen(true)}
+                          summary={summary}
+                          onOpenApp={childView ? undefined : (name) => openApps(name)}
+                          onOpenApps={childView ? undefined : () => openApps()}
                         />
                       )}
                       <WeeklyChart week={week} viewDay={viewDay} loading={weekLoading} onSelectDay={setViewDay} />
@@ -302,8 +379,14 @@ function MainDashboard() {
               </div>
             )}
 
-            {activeTab === "limits" && (
-              <div className="tab-page" style={{ animation: "fade-in-scale 0.3s cubic-bezier(0.2, 0, 0, 1)" }}>
+            {tab === "limits" && childView && (
+              <div className="tab-page">
+                <LockedPage page="limits" onUnlock={actions.unlock} />
+              </div>
+            )}
+
+            {tab === "limits" && !childView && (
+              <div className="tab-page">
                 <LimitsPage
                   catalog={catalog}
                   summary={summary}
@@ -316,9 +399,10 @@ function MainDashboard() {
               </div>
             )}
 
-            {activeTab === "activity" && (
-              <div className="tab-page" style={{ animation: "fade-in-scale 0.3s cubic-bezier(0.2, 0, 0, 1)" }}>
+            {tab === "activity" && (
+              <div className="tab-page">
                 <ActivityPage
+                  viewedAccount={viewing}
                   catalog={catalog}
                   today={todayKey(now)}
                   now={now}
@@ -330,17 +414,25 @@ function MainDashboard() {
               </div>
             )}
 
-            {activeTab === "settings" && (
-              <div className="tab-page" style={{ animation: "fade-in-scale 0.3s cubic-bezier(0.2, 0, 0, 1)" }}>
+            {tab === "settings" && childView && (
+              <div className="tab-page">
+                <LockedPage page="settings" onUnlock={actions.unlock} />
+              </div>
+            )}
+
+            {tab === "settings" && !childView && (
+              <div className="tab-page">
                 <SettingsPage
                   statusInfo={statusInfo}
                   catalog={catalog}
                   actions={actions}
                   onSetSetting={handleUpdateSetting}
                   settingPending={(key: string) => pendingSettings[key] ?? false}
-                  onOpenAppDirectory={() => setAppDirectoryOpen(true)}
+                  onOpenApps={() => openApps()}
                   theme={theme}
                   setTheme={setTheme}
+                  accounts={accounts}
+                  onSetSupervised={setSupervised}
                 />
               </div>
             )}
@@ -348,13 +440,12 @@ function MainDashboard() {
             {actions.editor !== null && (
               <LimitEditorDialog
                 catalog={catalog}
-                target={actions.editor.target}
                 limit={actions.editor.limit}
+                preset={actions.editor.preset}
                 busy={actions.busy}
                 onClose={actions.closeEditor}
                 onSubmit={actions.submitEditor}
-                onCategorize={actions.openCategorize}
-                cooldownHours={statusInfo?.limit_cooldown_hours ?? 24}
+                cooldownHours={cooldownHoursFor(statusInfo)}
               />
             )}
             {actions.gate !== null && (
@@ -372,28 +463,6 @@ function MainDashboard() {
                 busy={actions.busy}
                 onClose={actions.closePinSetup}
                 onSubmit={actions.submitPinSetup}
-              />
-            )}
-            {appDirectoryOpen && (
-              <AppDirectoryDialog
-                catalog={catalog}
-                busy={actions.busy}
-                onClose={() => setAppDirectoryOpen(false)}
-                onCategorize={(appId, appName, primaryId, tagIds) => {
-                  actions.openCategorize(appId, appName, primaryId, tagIds);
-                }}
-              />
-            )}
-            {actions.categorizeTarget !== null && (
-              <CategorizeDialog
-                appName={actions.categorizeTarget.appName}
-                currentPrimaryId={actions.categorizeTarget.primaryId}
-                currentTagIds={actions.categorizeTarget.tagIds}
-                catalog={catalog}
-                busy={actions.busy}
-                onClose={actions.closeCategorize}
-                onCategorize={actions.submitCategorize}
-                onAutoDetect={actions.resetCategorize}
               />
             )}
           </main>

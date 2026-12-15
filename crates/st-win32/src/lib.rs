@@ -9,15 +9,25 @@
 //! implementation: fixes and audits land in one place. Existing crates adopt
 //! it later; nothing here depends on them.
 
+pub mod account;
 pub mod audio;
 pub mod session_launch;
 
+use std::mem::size_of;
 use std::path::Path;
 
 use std::os::windows::ffi::OsStrExt;
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
+use windows::Wdk::System::Threading::{
+    NtQueryInformationProcess, ProcessBasicInformation, ProcessCommandLineInformation,
+};
+use windows::Win32::Foundation::UNICODE_STRING;
+use windows::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE,
+};
 use windows::Win32::Storage::FileSystem::{GetLongPathNameW, GetShortPathNameW};
+use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+use windows::Win32::System::Threading::PROCESS_BASIC_INFORMATION;
 use windows::Win32::System::Threading::{
     CreateMutexW, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION,
@@ -264,6 +274,74 @@ pub fn open_process_query(pid: u32) -> windows::core::Result<OwnedProcessHandle>
 /// which yields the drive-letter path users recognise, not an NT-device path.
 pub fn image_path_from_handle(handle: &OwnedProcessHandle) -> windows::core::Result<String> {
     image_path_raw(handle.as_raw())
+}
+
+/// Application User Model ID of a packaged (Store/MSIX) process, e.g.
+/// `5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App`; `None` for a classic one.
+pub fn app_user_model_id(handle: &OwnedProcessHandle) -> Option<String> {
+    // APPLICATION_USER_MODEL_ID_MAX_LENGTH is 130 characters.
+    let mut buf = [0u16; 256];
+    let mut len = buf.len() as u32;
+    // SAFETY: buf outlives the call and len is its length in u16s; the API
+    // writes at most len units, NUL included.
+    let status =
+        unsafe { GetApplicationUserModelId(handle.as_raw(), &mut len, PWSTR(buf.as_mut_ptr())) };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+    let id = wide_to_string(&buf);
+    (!id.is_empty()).then_some(id)
+}
+
+/// The command line a process was started with. Needs only
+/// `PROCESS_QUERY_LIMITED_INFORMATION` (Windows 8.1 and later).
+pub fn process_command_line(handle: &OwnedProcessHandle) -> Option<String> {
+    // A UNICODE_STRING header followed by up to 32 767 UTF-16 units; u64s
+    // keep the buffer aligned for the header's pointer.
+    let mut buf = vec![0u64; (size_of::<UNICODE_STRING>() + 65_536) / 8 + 1];
+    let mut returned = 0u32;
+    // SAFETY: the buffer is writable for the length passed; on success it
+    // holds a UNICODE_STRING whose Buffer points inside it.
+    unsafe {
+        let status = NtQueryInformationProcess(
+            handle.as_raw(),
+            ProcessCommandLineInformation,
+            buf.as_mut_ptr().cast(),
+            (buf.len() * 8) as u32,
+            &mut returned,
+        );
+        if status.is_err() {
+            return None;
+        }
+        let header = &*(buf.as_ptr() as *const UNICODE_STRING);
+        if header.Buffer.is_null() || header.Length == 0 {
+            return None;
+        }
+        let units = std::slice::from_raw_parts(header.Buffer.0, header.Length as usize / 2);
+        Some(String::from_utf16_lossy(units))
+    }
+}
+
+/// The pid of the process that started this one, if it reports one.
+pub fn parent_pid(handle: &OwnedProcessHandle) -> Option<u32> {
+    let mut info = PROCESS_BASIC_INFORMATION::default();
+    let mut returned = 0u32;
+    // SAFETY: `info` is a correctly sized, writable PROCESS_BASIC_INFORMATION.
+    let status = unsafe {
+        NtQueryInformationProcess(
+            handle.as_raw(),
+            ProcessBasicInformation,
+            (&mut info as *mut PROCESS_BASIC_INFORMATION).cast(),
+            size_of::<PROCESS_BASIC_INFORMATION>() as u32,
+            &mut returned,
+        )
+    };
+    if status.is_err() {
+        return None;
+    }
+    u32::try_from(info.InheritedFromUniqueProcessId)
+        .ok()
+        .filter(|&p| p != 0)
 }
 
 /// Full image path of the process `pid`, opening and closing its own handle.

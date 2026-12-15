@@ -10,8 +10,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{error_from, ipc_client, CmdResult, CommandError};
 use st_ipc::{
-    ErrorCode, LimitTargetDto, OverlayActiveStateDto, OverlayBridgeRequest, OverlayBridgeResponse,
-    Response, OVERLAY_PIPE_NAME,
+    ErrorCode, OverlayActiveStateDto, OverlayBridgeRequest, OverlayBridgeResponse, Response,
+    OVERLAY_PIPE_NAME,
 };
 
 #[derive(Clone)]
@@ -232,10 +232,11 @@ pub fn overlay_extend(
     app_id: i64,
     pin: String,
 ) -> CmdResult<bool> {
-    let req = st_ipc::Request::GrantOverride {
-        target: LimitTargetDto::App { id: app_id },
+    let req = st_ipc::Request::ExtendApp {
+        app_id,
         seconds: 15 * 60,
         pin,
+        account_id: None,
     };
     match ipc_client::request(req) {
         Ok(Response::Accepted { .. }) => {
